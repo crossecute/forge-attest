@@ -60,3 +60,39 @@ jobs:
           echo "canonical: ${{ steps.attest.outputs.canonical-sha256 }}"
           [[ "${{ steps.attest.outputs.attested }}" == "true" ]]
           [[ "${{ steps.attest.outputs.safe-tx-hash }}" =~ ^0x[0-9a-f]{64}$ ]]
+
+  attest-failure:
+    # A composite step that fails still has to hand the caller its outputs, which
+    # only a real runner can show. Separate from `attest` so its public record
+    # holds no failing run of the action.
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Write a claim that cannot attest
+        run: |
+          set -eu
+          sed -e 's/^expected_safe_tx_hash .*/expected_safe_tx_hash = "0x0000000000000000000000000000000000000000000000000000000000000000"/' \
+              -e 's/^safe_network .*/safe_network = ""/' \
+              attest.toml >"$RUNNER_TEMP/failing.toml"
+
+      - name: Attest the failing claim
+        id: attest
+        continue-on-error: true
+        uses: ./
+        with:
+          config: ${{ runner.temp }}/failing.toml
+          summary: "false"
+
+      - name: Check the failed run set its outputs
+        env:
+          OUTCOME: ${{ steps.attest.outcome }}
+          ATTESTED: ${{ steps.attest.outputs.attested }}
+          VERDICT: ${{ steps.attest.outputs.json }}
+        run: |
+          set -eu
+          [[ "$OUTCOME" == "failure" ]]
+          [[ "$ATTESTED" == "false" ]]
+          jq -e '.attested == false and
+            any(.failures[]; startswith("cast-derived hash != pinned expected_safe_tx_hash"))' <<<"$VERDICT"
