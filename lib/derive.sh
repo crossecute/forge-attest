@@ -49,14 +49,18 @@ fi
 DOMAIN_TYPEHASH=$(cast keccak "EIP712Domain(uint256 chainId,address verifyingContract)")
 SAFE_TX_TYPEHASH=$(cast keccak "SafeTx(address to,uint256 value,bytes data,uint8 operation,uint256 safeTxGas,uint256 baseGas,uint256 gasPrice,address gasToken,address refundReceiver,uint256 nonce)")
 
-domain_hash=$(cast keccak "$(cast abi-encode 'f(bytes32,uint256,address)' \
-  "$DOMAIN_TYPEHASH" "$chainId" "$safe")")
+# Each encoding is its own assignment: inside `cast keccak "$(...)"` a failed encode would go
+# unnoticed and hash the empty string.
+domain_encoded=$(cast abi-encode 'f(bytes32,uint256,address)' "$DOMAIN_TYPEHASH" "$chainId" "$safe")
+domain_hash=$(cast keccak "$domain_encoded")
 
-data_hash=$(cast keccak "$data")
-message_hash=$(cast keccak "$(cast abi-encode \
+# stdin, not an argument: `data` can exceed the 128 KiB a single argument may hold.
+data_hash=$(printf '%s' "$data" | cast keccak)
+message_encoded=$(cast abi-encode \
   'f(bytes32,address,uint256,bytes32,uint8,uint256,uint256,uint256,address,address,uint256)' \
   "$SAFE_TX_TYPEHASH" "$to" "$value" "$data_hash" "$operation" \
-  "$safeTxGas" "$baseGas" "$gasPrice" "$gasToken" "$refundReceiver" "$nonce")")
+  "$safeTxGas" "$baseGas" "$gasPrice" "$gasToken" "$refundReceiver" "$nonce")
+message_hash=$(cast keccak "$message_encoded")
 
 safe_tx_hash=$(cast keccak "0x1901${domain_hash#0x}${message_hash#0x}")
 

@@ -406,17 +406,23 @@ else
         *) die "transaction #$i has operation $t_op; expected 0 (CALL) or 1 (DELEGATECALL)" ;;
       esac
 
-      data_len=$(( (${#t_data} - 2) / 2 ))
+      # Separate assignments, so set -e stops on a failed cast rather than packing an empty word.
+      value_word=$(cast to-uint256 "$t_value")
+      printf -v len_word '%064x' $(( (${#t_data} - 2) / 2 ))
       packed+=$(printf '%02x' "$t_op")
       packed+=$(strip0x "$t_to")
-      packed+=$(strip0x "$(cast to-uint256 "$t_value")")
-      packed+=$(strip0x "$(cast to-uint256 "$data_len")")
+      packed+=$(strip0x "$value_word")
+      packed+=$len_word
       packed+=$(strip0x "$t_data")
     done
 
     to="$multisend"
     value="0"
-    data=$(lower "$(cast calldata 'multiSend(bytes)' "0x$packed")")
+    # multiSend(bytes) ABI encoding, built with builtins: a batch can exceed the 128 KiB a single
+    # argument to cast may hold. selector || offset 32 || length || bytes zero-padded to 32.
+    printf -v len_word '%064x' $(( ${#packed} / 2 ))
+    printf -v padding '%*s' $(( (64 - ${#packed} % 64) % 64 )) ''
+    data="0x8d80ff0a$(printf '%064x' 32)${len_word}${packed}${padding// /0}"
     operation="1"   # MultiSend is always executed as a DELEGATECALL from the Safe
   fi
 fi
@@ -424,13 +430,14 @@ fi
 # --- emit the canonical SafeTx ------------------------------------------------
 # Fixed key order, every scalar quoted (large integers survive JSON intact), all
 # hex lowercase. This is the byte-for-byte artifact whose sha256 gets pinned.
-canonical=$(jq -n \
+# `data` arrives on stdin: it can exceed the 128 KiB a single argument may hold.
+canonical=$(printf '%s' "$data" | jq -Rs \
   --arg safe "$safe" --arg chainId "$chain_id" --arg safeVersion "$safe_version" \
-  --arg to "$to" --arg value "$value" --arg data "$data" --arg operation "$operation" \
+  --arg to "$to" --arg value "$value" --arg operation "$operation" \
   --arg safeTxGas "$safe_tx_gas" --arg baseGas "$base_gas" --arg gasPrice "$gas_price" \
   --arg gasToken "$gas_token" --arg refundReceiver "$refund_receiver" --arg nonce "$nonce" \
   '{safe:$safe, chainId:$chainId, safeVersion:$safeVersion, to:$to, value:$value,
-    data:$data, operation:$operation, safeTxGas:$safeTxGas, baseGas:$baseGas,
+    data:., operation:$operation, safeTxGas:$safeTxGas, baseGas:$baseGas,
     gasPrice:$gasPrice, gasToken:$gasToken, refundReceiver:$refundReceiver, nonce:$nonce}')
 
 if [[ "$FORMAT" == "safe-service" ]]; then reader_service_hashes "$canonical"; fi

@@ -132,14 +132,15 @@ case "$APPROVAL" in
   *) die "--approval must be plain or preimage-suffix" ;;
 esac
 
-jq -n \
+# The approval data arrives on stdin: with preimage-suffix it carries the parent's data, which can
+# exceed the 128 KiB a single argument may hold.
+printf '%s' "$approve_data" | jq -Rs \
   --arg safe "$child_safe" \
   --arg chainId "$CHAIN_ID" \
   --arg safeVersion "$SAFE_VERSION" \
   --arg to "$parent_safe" \
-  --arg data "$approve_data" \
   --arg nonce "$CHILD_NONCE" \
   '{safe:$safe, chainId:$chainId, safeVersion:$safeVersion, to:$to, value:"0",
-    data:$data, operation:"0", safeTxGas:"0", baseGas:"0", gasPrice:"0",
+    data:., operation:"0", safeTxGas:"0", baseGas:"0", gasPrice:"0",
     gasToken:"0x0000000000000000000000000000000000000000",
     refundReceiver:"0x0000000000000000000000000000000000000000", nonce:$nonce}'

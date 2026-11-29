@@ -37,9 +37,12 @@ else GREEN=; RED=; BOLD=; RESET=; fi
 source "$ROOT/test/shell/assertions.sh"
 
 # normalize <fixture> [extra args...] -> canonical JSON on stdout
+# A fixture is a name under test/fixtures, or an absolute path for one generated in $TMP.
+fixture_path() { [[ "$1" == /* ]] && printf '%s' "$1" || printf '%s' "$FIX/$1"; }
+
 normalize() {
   local f="$1"; shift
-  bash "$NORMALIZE" --input "$FIX/$f" --safe "$SAFE" --nonce "$NONCE" "$@" 2>"$TMP/err"
+  bash "$NORMALIZE" --input "$(fixture_path "$f")" --safe "$SAFE" --nonce "$NONCE" "$@" 2>"$TMP/err"
 }
 
 # normalize_err <fixture> [extra args...] -> stderr, expects failure
@@ -280,7 +283,7 @@ cross_check() { # <label> <fixture> [normalize args...]
 
   # Point the Solidity cross-check at the *raw* fixture, exactly as attest.sh
   # does: it must fold the batch itself rather than trusting normalize.sh.
-  cp "$FIX/$fixture" "$ROOT/out/producer-tx.json"
+  cp "$(fixture_path "$fixture")" "$ROOT/out/producer-tx.json"
   rm -f "$ROOT/out/solidity-safe-tx-hash.txt"
 
   # Mirror the normalize flags into the env attest.sh sets, so the Solidity side
@@ -321,6 +324,20 @@ cross_check "non-zero gas fields from config" tx-builder-frax-optimism.json --ga
 cross_check "Safe 1.4.1 MultiSendCallOnly"    tx-builder-frax-optimism.json --safe-version 1.4.1
 cross_check "explicit MultiSend, inner delegatecall" \
                                               tx-builder-delegatecall.json --multisend 0xA238CBeb142c10Ef7Ad8442C6D1f9E89e07e7761
+
+# A batch whose multiSend calldata is over the 128 KiB one command-line argument may hold (#59).
+# normalize used to pass it to cast as one argument, swallow the failure and emit empty data.
+# Packed: 2 × 85 header bytes + 50,000 + 49,999 data bytes = 100,169, padded to 100,192.
+large="$TMP/tx-builder-large.json"
+word="deadbeef"; while (( ${#word} < 100000 )); do word+="$word"; done
+jq -n --arg a "0x${word:0:100000}" --arg b "0x${word:0:99998}" '{version: "1.0", chainId: 1, meta: {},
+  transactions: [{to: "0x000000000000000000000000000000000000dEaD", value: "0", data: $a},
+                 {to: "0x000000000000000000000000000000000000bEEF", value: "1", data: $b}]}' >"$large"
+normalize "$large" >"$TMP/large.json"
+assert_eq "a batch over 128 KiB normalizes" "$?" "0"
+assert_eq "…to the whole multiSend encoding: selector, offset, length and padded packed bytes" \
+  "$(jq -r '.data | length' "$TMP/large.json")" "$(( 2 + 8 + 64 + 64 + 2 * 100192 ))"
+cross_check "a batch over 128 KiB"            "$large"
 
 # The pinned hash for the Frax batch, restated here so a change to *either*
 # implementation has to be a deliberate edit to this file.
@@ -405,6 +422,14 @@ for f in "$FIX/nested-preimage-parent.json" "$TMP/odd-parent.json"; do
     "[($(jq -r '[.chainId, .safe, .nonce, .to, .value, .data, .operation, .safeTxGas, .baseGas, .gasPrice, .gasToken, .refundReceiver] | join(",")' "$f"))]" | sed 's/^0x//')
   assert_eq "the hand-built suffix equals cast abi-encode ($(basename "$f"))" "$mine" "$want"
 done
+
+# A parent whose data is over the 128 KiB one argument may hold (#59): the approval carries it.
+# Body: 16 head words, then the 100,260 data bytes padded to 100,288.
+jq --arg s "${RC_SAFE,,}" '.safe = $s' "$TMP/large.json" >"$TMP/large-parent.json"
+PARENT_FILE="$TMP/large-parent.json" suffix_approval >"$TMP/large-suffix.json"
+assert_eq "a suffix approval for a parent over 128 KiB is built" "$?" "0"
+assert_eq "…and carries the whole parent preimage" \
+  "$(jq -r '.data | length' "$TMP/large-suffix.json")" "$(( 2 + 8 + 64 + 8 + 16 * 64 + 2 * 100288 ))"
 
 assert_contains "preimage-suffix needs the parent transaction" \
   "$(bash "$NESTED" --parent-safe "$RC_SAFE" --parent-hash "$RC_HASH" --child-safe "$RC_CHILD" \
