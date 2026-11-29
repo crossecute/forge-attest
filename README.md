@@ -209,6 +209,29 @@ usual. Without that flag, a parent with nothing queued is a warning.
 
 `--attest` accepts owners only, not delegates.
 
+### Crossecute Safe-signed dispatch
+
+Do not sign a Crossecute Safe-signed dispatch transaction (a Safe transaction that calls a signed
+transmitter's `sendMessage` or `registerRoot`) with `attest.sh --attest`. Once enough owners have
+signed one, anyone holding the signatures can execute its destination calls before the Safe
+transaction runs on the source chain, and cancelling it at the same Safe nonce does not revoke
+them. forge-attest does not tell signers this.
+
+Sign these with the Crossecute SDK instead:
+
+```bash
+crossecute signed-propose unsigned-bundle.json "$OWNER" --attest attest.toml --producer "<repo>@<commit>"
+crossecute signed-confirm unsigned-bundle.json "$OWNER" --attest attest.toml --producer "<repo>@<commit>"
+```
+
+The owner types the producer repository and commit they reviewed. The SDK refuses a config that
+names another, runs this repository's `attest.sh --json` on that `attest.toml` at the commit it
+pins, refuses to continue unless exactly one attested claim matches the bundle's Safe, nonce,
+chain and `safeTxHash`, then shows the notice and signs through the Safe Queue Service. See the
+SDK's [Safe Queue guide](https://github.com/crossecute/sdk/blob/main/docs/usage.md#propose-confirm-and-export-through-safe-queue).
+Other Crossecute transactions, such as a plain-mode plan or an authority relay, sign with
+`attest.sh --attest` as usual.
+
 ## GitHub Action
 
 The action at the root of this repository runs the same script:
