@@ -251,6 +251,13 @@ outputs. For a config with several claims the three hash outputs are empty, and
 each claim's hashes are in `json`. Put `attest.toml` in your own ops repo and point
 `producer_repo` at it.
 
+A run that does not attest fails the step after printing the report to the job
+log, with `attested` set to `false` and the other outputs filled in from the
+verdict. A later step can read them if it runs on failure (`if: failure()`), or if
+the action's step sets `continue-on-error: true`. The hashes are reported whether
+or not the claim attested, so check `attested` before using one. A run that ends
+before a verdict, such as one that cannot clone the producer, sets no outputs.
+
 **Pin the action to a commit SHA, not a tag.** A tag can be moved, so whoever can
 move it decides what "verified" means in your pipeline. That is the exact property
 this tool exists to remove. Pinning a SHA fixes the action, `attest.sh`, `lib/`,

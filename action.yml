@@ -45,7 +45,9 @@ inputs:
 
 outputs:
   attested:
-    description: '"true" when every check passed.'
+    description: >
+      "true" when every check passed, "false" when one did not. Empty when the
+      run ended before a verdict.
     value: ${{ steps.attest.outputs.attested }}
   safe-tx-hash:
     description: >
@@ -83,7 +85,7 @@ runs:
         REQUIRE_LIVE: ${{ inputs.require-live }}
         ACTION_PATH: ${{ github.action_path }}
       run: |
-        set -uo pipefail
+        set -euo pipefail
 
         # RUNNER_TEMP is per job and private to the runner user; /tmp is shared
         # on a self-hosted runner.
@@ -97,17 +99,18 @@ runs:
         args=(--config "$config" --json)
         [[ "$REQUIRE_LIVE" == "true" ]] && args+=(--require-live)
 
-        # stdout is the verdict document; stderr is the human report, which is
-        # echoed straight through so it streams into the job log.
-        "$ACTION_PATH/attest.sh" "${args[@]}" >"$out/attest.json" 2>"$out/attest.log"
-        rc=$?
+        # stdout is the verdict document; stderr is the human report, printed to the
+        # job log once the run ends. The status is taken with `||` so that a failed
+        # run does not end the step under errexit before it is reported.
+        rc=0
+        "$ACTION_PATH/attest.sh" "${args[@]}" >"$out/attest.json" 2>"$out/attest.log" || rc=$?
         cat "$out/attest.log" >&2
 
         # A crash before the verdict leaves no document to read; say so plainly
         # rather than emitting empty outputs that look like a clean run.
         if [[ ! -s "$out/attest.json" ]]; then
           echo "::error::forge-attest exited $rc without producing a verdict"
-          exit "${rc:-1}"
+          exit "$(( rc ? rc : 1 ))"
         fi
 
         # Random heredoc delimiter: the document embeds config-derived strings,
@@ -134,7 +137,7 @@ runs:
       env:
         ACTION_PATH: ${{ github.action_path }}
       run: |
-        set -uo pipefail
+        set -euo pipefail
         out="$RUNNER_TEMP/forge-attest"
         [[ -s "$out/attest.json" ]] || exit 0
         bash "$ACTION_PATH/lib/summary.sh" "$out/attest.json" "$out/attest.log" >> "$GITHUB_STEP_SUMMARY"

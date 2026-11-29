@@ -13,6 +13,7 @@
 #                         completeness and deploy checks, and --attest across
 #                         chains with its status table
 #   7. summary.sh:       the action's job summary escapes what the claim controls
+#   8. action.yml:       the Attest step reports a run that fails
 #
 # Usage: test/shell/run.sh
 set -uo pipefail
@@ -1743,6 +1744,50 @@ assert_contains "a multi-claim summary has a row per claim, linking its Safe{Wal
   "| \`out/a.json\` | 10 | \`$SAFE\` @ 3 | [\`$H64\`](https://app.safe.global/transactions/tx?safe=oeth:"
 assert_contains "…and links nothing not shaped like one" "$runs_summary" \
   "| \`out/b.json\` | 8453 | \`$SAFE\` @ 5 | \`$H64\` | ✅ |"
+
+group "action.yml: the Attest step reports a run that fails"
+
+# The step's script, run with the flags GitHub gives `shell: bash`.
+ATTEST_STEP="$TMP/attest-step.sh"
+awk '/^    - name: / { step = ($0 == "    - name: Attest"); body = 0 }
+     step && /^      run: \|$/ { body = 1; next }
+     body && (/^        / || /^$/) { print substr($0, 9); next }
+     { body = 0 }' "$ROOT/action.yml" >"$ATTEST_STEP"
+
+ACT="$TMP/action"
+attest_step() { # <config> [action path] -> the step's status; report and outputs under $ACT
+  rm -rf "$ACT" && mkdir -p "$ACT/temp"
+  : >"$ACT/outputs"
+  CONFIG="$1" REQUIRE_LIVE=false ACTION_PATH="${2:-$ROOT}" RUNNER_TEMP="$ACT/temp" \
+    GITHUB_WORKSPACE="$TMP" GITHUB_OUTPUT="$ACT/outputs" \
+    bash --noprofile --norc -e -o pipefail "$ATTEST_STEP" >"$ACT/stdout" 2>"$ACT/stderr"
+}
+step_output() { sed -n "s/^$1=//p" "$ACT/outputs"; }
+step_json() { awk '/^json<</ { end = substr($0, 7); body = 1; next } $0 == end { body = 0 } body' "$ACT/outputs"; }
+
+attest_step e2e-bad-hash.toml
+assert_eq "a claim that does not attest fails the step" "$?" "1"
+assert_contains "…printing the report" "$(cat "$ACT/stderr")" "NOT ATTESTED"
+assert_contains "…with the check that failed" "$(cat "$ACT/stderr")" \
+  "cast-derived hash != pinned expected_safe_tx_hash"
+assert_eq "…setting attested to false" "$(step_output attested)" "false"
+assert_eq "…reporting the derived hash" "$(step_output safe-tx-hash)" "$E2E_HASH"
+assert_eq "…and the verdict document" "$(step_json | jq -r .attested)" "false"
+
+sed 's/^producer_commit.*/producer_commit = "0000000000000000000000000000000000000000"/' \
+  "$TMP/e2e.toml" >"$TMP/e2e-no-commit.toml"
+attest_step e2e-no-commit.toml
+assert_eq "a run that ends before a verdict fails the step" "$?" "1"
+assert_contains "…printing the report" "$(cat "$ACT/stderr")" "commit not found in producer repo"
+assert_contains "…saying there is no verdict" "$(cat "$ACT/stdout")" \
+  "::error::forge-attest exited 1 without producing a verdict"
+assert_eq "…and setting no outputs" "$(cat "$ACT/outputs")" ""
+
+# attest.sh has no known path that exits 0 without a verdict; the step must not rely on it.
+mkdir -p "$TMP/silent-action" && echo 'exit 0' >"$TMP/silent-action/attest.sh"
+chmod +x "$TMP/silent-action/attest.sh"
+attest_step e2e.toml "$TMP/silent-action"
+assert_eq "exit 0 with no verdict still fails the step" "$?" "1"
 
 group "Vendored files match VENDORED.md"
 
