@@ -423,6 +423,14 @@ for f in "$FIX/nested-preimage-parent.json" "$TMP/odd-parent.json"; do
   assert_eq "the hand-built suffix equals cast abi-encode ($(basename "$f"))" "$mine" "$want"
 done
 
+# A parent whose data is over the 128 KiB one argument may hold (#59): the approval carries it.
+# Body: 16 head words, then the 100,260 data bytes padded to 100,288.
+jq --arg s "${RC_SAFE,,}" '.safe = $s' "$TMP/large.json" >"$TMP/large-parent.json"
+PARENT_FILE="$TMP/large-parent.json" suffix_approval >"$TMP/large-suffix.json"
+assert_eq "a suffix approval for a parent over 128 KiB is built" "$?" "0"
+assert_eq "…and carries the whole parent preimage" \
+  "$(jq -r '.data | length' "$TMP/large-suffix.json")" "$(( 2 + 8 + 64 + 8 + 16 * 64 + 2 * 100288 ))"
+
 assert_contains "preimage-suffix needs the parent transaction" \
   "$(bash "$NESTED" --parent-safe "$RC_SAFE" --parent-hash "$RC_HASH" --child-safe "$RC_CHILD" \
        --child-nonce 205 --chain-id 1 --approval preimage-suffix 2>&1 >/dev/null)" "needs --parent-canonical"

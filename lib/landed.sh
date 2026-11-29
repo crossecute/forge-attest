@@ -71,10 +71,12 @@ while IFS= read -r tx; do
   [[ -n "$got" ]] || { emit "$tx" unknown "$hi" "" "no transaction at that nonce in block $hi"; continue; }
   hash=$(jq -r .hash <<<"$got")
 
-  # Hex quantities compare without leading zeros; to is null for a create.
-  diff=$(jq -rn --argjson a "$tx" --argjson b "$got" '
+  # Hex quantities compare without leading zeros; to is null for a create. Both transactions are
+  # read from files, since their input can exceed the 128 KiB a single argument may hold.
+  diff=$(jq -rn --slurpfile A <(printf '%s' "$tx") --slurpfile B <(printf '%s' "$got") '
     def q: (. // "0x0") | ascii_downcase | ltrimstr("0x") | sub("^0+"; "");
     def addr: (. // "") | ascii_downcase;
+    $A[0] as $a | $B[0] as $b |
     [ (if ($a.to | addr) != ($b.to | addr) then "to" else empty end),
       (if ($a.input | ascii_downcase) != ($b.input | ascii_downcase) then "input" else empty end),
       (if ($a.value | q) != ($b.value | q) then "value" else empty end) ] | join(", ")')
