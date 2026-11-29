@@ -110,7 +110,7 @@ runs:
         # rather than emitting empty outputs that look like a clean run.
         if [[ ! -s "$out/attest.json" ]]; then
           echo "::error::forge-attest exited $rc without producing a verdict"
-          exit "${rc:-1}"
+          exit "$(( rc ? rc : 1 ))"
         fi
 
         # Random heredoc delimiter: the document embeds config-derived strings,

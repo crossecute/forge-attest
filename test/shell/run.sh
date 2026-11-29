@@ -1783,6 +1783,12 @@ assert_contains "…saying there is no verdict" "$(cat "$ACT/stdout")" \
   "::error::forge-attest exited 1 without producing a verdict"
 assert_eq "…and setting no outputs" "$(cat "$ACT/outputs")" ""
 
+# attest.sh has no known path that exits 0 without a verdict; the step must not rely on it.
+mkdir -p "$TMP/silent-action" && echo 'exit 0' >"$TMP/silent-action/attest.sh"
+chmod +x "$TMP/silent-action/attest.sh"
+attest_step e2e.toml "$TMP/silent-action"
+assert_eq "exit 0 with no verdict still fails the step" "$?" "1"
+
 group "Vendored files match VENDORED.md"
 
 check_vendored() { # file
