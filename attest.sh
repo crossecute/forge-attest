@@ -276,6 +276,20 @@ eoa_txs() {
     | unique_by([.chain, .from, .nonce])' "${files[@]}"
 }
 
+# forge_owned <path>: whether the path has the shape of a file forge itself writes
+# under its out, cache or broadcast directory. Anything else in them counts as
+# script output, so a transaction cannot hide there.
+forge_owned() {
+  local out="${forge_dirs[0]}" d rel
+  [[ "$1" =~ ^"$out"/(([^/]+/)*[^/]+\.(sol|vy|yul)/[^/]+\.(json|bin|ir|iropt|asm|ewasm)|build-info/[^/]+\.json)$ ]] && return 0
+  [[ "$1" == "${forge_dirs[1]}/solidity-files-cache.json" ]] && return 0
+  for d in "${forge_dirs[@]:1}"; do
+    rel=${1#"$d"/}
+    [[ "$rel" != "$1" && "$rel" =~ ^([^/]+\.sol/[0-9]+/(dry-run/)?|multi/(dry-run/)?[^/]+\.sol-[^/]+/)[^/]+\.json$ ]] && return 0
+  done
+  return 1
+}
+
 RUN_CHAIN=() RUN_BLOCK=() RUN_PINNED=() RUN_RPC=() RUN_SIG=()
 for (( r = 0; r < n_runs; r++ )); do
   script=$(run_cfg "$r" script)
@@ -354,8 +368,7 @@ for (( r = 0; r < n_runs; r++ )); do
   fi
   written_between "$WORK/snap.$r.before" "$WORK/snap.$r.after" >"$WORK/written.$r"
   while IFS= read -r f; do
-    for d in "${forge_dirs[@]}"; do [[ "$f" == "$d/"* ]] && continue 2; done
-    printf '%s\n' "$f"
+    forge_owned "$f" || printf '%s\n' "$f"
   done <"$WORK/written.$r" >"$WORK/outputs.$r"
 
   # A transaction simulated under vm.startBroadcast is recorded in a dry-run file.

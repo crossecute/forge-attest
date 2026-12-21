@@ -1258,6 +1258,10 @@ cat >>"$MULTI/foundry.toml" <<'EOF'
 out = "profile-build"
 cache_path = "profile-cache"
 test = "producer-tests"
+
+# forge's default out directory, which the outputs are written into too.
+[profile.stock]
+out = "out"
 EOF
 cat >"$MULTI/script/Multi.s.sol" <<'EOF'
 // SPDX-License-Identifier: MIT
@@ -1321,6 +1325,13 @@ contract PerChain is Base {
 
 contract Twin is Base {
     function run() external { write("a"); write("b"); }
+}
+
+contract Stray is Base {
+    function run() external {
+        write(string.concat("tx-", vm.toString(block.chainid)));
+        if (vm.envOr("STRAY", false)) write("stray");
+    }
 }
 
 contract Environment is Base {
@@ -1423,6 +1434,17 @@ deploy_out=$(DEPLOY=true bash "$ROOT/attest.sh" --config "$TMP/multi.toml" --jso
 assert_eq "a run that simulates EOA deploys is NOT ATTESTED" "$(jq -r .attested <<<"$deploy_out")" "false"
 assert_contains "…counting them" "$(jq -r '.failures[]' <<<"$deploy_out")" "simulates 2 transaction(s) from an EOA"
 
+# A producer on forge's default out directory writes beside the build artifacts,
+# which must neither hide an output nor count as one.
+{ multi_head Stray 'rpc_env = "RPC_A"'; printf '[run.env]\nFOUNDRY_PROFILE = "stock"\n'
+  claim10 'live = false'
+} >"$TMP/stray.toml"
+stock_out=$(bash "$ROOT/attest.sh" --config "$TMP/stray.toml" --json 2>/dev/null)
+assert_eq "forge's own files under out/ are not outputs" \
+  "$(jq -r '.attested, (.runs[0].written | join(","))' <<<"$stock_out" | paste -sd' ')" "true out/tx-10.json"
+stray_out=$(STRAY=true bash "$ROOT/attest.sh" --config "$TMP/stray.toml" --json 2>/dev/null)
+assert_eq "an unclaimed file the script writes under out/ is NOT ATTESTED" "$(jq -r '.failures[]' <<<"$stray_out")" \
+  "the script wrote files no claim covers (claim them or list them in unclaimed): out/stray.json"
 
 # One run per chain, each given its RPC: a claim belongs to the run that wrote it.
 { multi_head PerChain 'rpc_env = "RPC_A"'; claim10 'live = false'

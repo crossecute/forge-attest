@@ -39,7 +39,8 @@ script it runs, and the exact outputs that commit must produce. Given one,
 Before those, the run itself is checked. File-based claims must be written during
 this run, not copied from committed output. Captured requests and Zeus traces
 must come from this run's transport or traces. Every other file
-it writes must be claimed or listed as `unclaimed`. A run that simulates
+it writes must be claimed or listed as `unclaimed`, apart from forge's own build
+files and run records. A run that simulates
 transactions from an EOA (a deploy under `vm.startBroadcast`) is refused unless it
 pins the fork block and the senders. Without those pins the deployed address
 follows the deployer's live nonce, so Safe calldata that embeds it cannot be
