@@ -721,7 +721,7 @@ child_safe    = "0x<the child Safe>"
 child_nonce   = "7"
 child_approval = "plain"   # or "preimage-suffix", below
 child_network = ""     # set to also check what is queued on the child itself
-expected_child_safe_tx_hash = ""
+expected_child_safe_tx_hash = ""   # a config error without child_safe
 ```
 
 There is no artifact for the approval and no producer script writes one. Given the

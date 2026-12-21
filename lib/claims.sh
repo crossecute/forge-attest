@@ -255,6 +255,11 @@ bad=$(jq -r '[.[] | select((.child_approval != "" and .child_approval != "plain"
     or (.child_approval != "" and .child_safe == "")) | .output_path] | first // empty' <<<"$claims_json")
 [[ -z "$bad" ]] || die "config: child_approval must be plain or preimage-suffix, and needs child_safe: $bad"
 
+# Without child_safe no approval hash is derived, so its pin would go unchecked
+# while still counting as the pin that anchors the claim.
+bad=$(jq -r '[.[] | select(.expected_child_safe_tx_hash != "" and .child_safe == "") | .output_path] | first // empty' <<<"$claims_json")
+[[ -z "$bad" ]] || die "config: expected_child_safe_tx_hash needs child_safe: $bad"
+
 # Two claims on one file, or a claimed file also listed as unclaimed, would each
 # be attested or excused by the other.
 dup=$(jq -r '.[].output_path' <<<"$claims_json" | sort | uniq -d)

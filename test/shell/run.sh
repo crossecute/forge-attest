@@ -865,6 +865,10 @@ assert_contains "an unknown child_approval is refused" "$(claim_err "$TMP/e2e-ba
 { cat "$TMP/e2e.toml"; echo 'child_approval = "preimage-suffix"'; } >"$TMP/e2e-nochild.toml"
 assert_contains "child_approval without a child_safe is refused" "$(claim_err "$TMP/e2e-nochild.toml")" \
   "needs child_safe"
+# Without child_safe the child pin is compared with nothing, so it cannot anchor.
+{ cat "$TMP/e2e-unpinned.toml"; printf 'expected_child_safe_tx_hash = "0x%064d"\n' 1; } >"$TMP/e2e-childpin.toml"
+assert_contains "a child pin without a child_safe is refused" "$(claim_err "$TMP/e2e-childpin.toml")" \
+  "expected_child_safe_tx_hash needs child_safe"
 
 # ------------------------------------------------------------ propose.sh
 
@@ -1418,6 +1422,7 @@ else fail "…and is ATTESTED once listed in unclaimed"; fi
 deploy_out=$(DEPLOY=true bash "$ROOT/attest.sh" --config "$TMP/multi.toml" --json 2>/dev/null)
 assert_eq "a run that simulates EOA deploys is NOT ATTESTED" "$(jq -r .attested <<<"$deploy_out")" "false"
 assert_contains "…counting them" "$(jq -r '.failures[]' <<<"$deploy_out")" "simulates 2 transaction(s) from an EOA"
+
 
 # One run per chain, each given its RPC: a claim belongs to the run that wrote it.
 { multi_head PerChain 'rpc_env = "RPC_A"'; claim10 'live = false'
