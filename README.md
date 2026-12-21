@@ -956,7 +956,8 @@ Ledger deployer is pinned by its address and the device stays unplugged. The
 script must take the sender from `--sender` (a bare `vm.startBroadcast()`) or name
 it (`vm.startBroadcast(0x…)`); one that reads a private key from the environment
 cannot be re-run here. With several senders, the script must name each, since
-forge takes one `--sender`.
+forge takes one `--sender`. A run without `rpc_env` that calls `vm.broadcast` or
+`vm.startBroadcast` fails, since forge records no transaction to check.
 
 Pinning fixes what the script produced. It does not prove the deploy landed where
 the script predicted: if the deployer sends anything else first, every address

@@ -1279,6 +1279,7 @@ interface Vm {
     function toString(address value) external pure returns (string memory);
     function projectRoot() external view returns (string memory);
     function writeFile(string calldata path, string calldata data) external;
+    function chainId(uint256 id) external;
 }
 
 contract Impl {}
@@ -1331,6 +1332,19 @@ contract Stray is Base {
     function run() external {
         write(string.concat("tx-", vm.toString(block.chainid)));
         if (vm.envOr("STRAY", false)) write("stray");
+    }
+}
+
+// Writes chain 10's transaction without an RPC.
+contract Offline is Base {
+    function run() external {
+        if (vm.envOr("DEPLOY", false)) {
+            vm.startBroadcast();
+            new Impl();
+            vm.stopBroadcast();
+        }
+        vm.chainId(10);
+        write("tx-10");
     }
 }
 
@@ -1433,6 +1447,14 @@ else fail "…and is ATTESTED once listed in unclaimed"; fi
 deploy_out=$(DEPLOY=true bash "$ROOT/attest.sh" --config "$TMP/multi.toml" --json 2>/dev/null)
 assert_eq "a run that simulates EOA deploys is NOT ATTESTED" "$(jq -r .attested <<<"$deploy_out")" "false"
 assert_contains "…counting them" "$(jq -r '.failures[]' <<<"$deploy_out")" "simulates 2 transaction(s) from an EOA"
+
+# Without an RPC forge records no transaction for a broadcast.
+{ multi_head Offline; claim10 'live = false'; } >"$TMP/offline.toml"
+assert_eq "a run without rpc_env and no broadcast is ATTESTED" \
+  "$(bash "$ROOT/attest.sh" --config "$TMP/offline.toml" --json 2>/dev/null | jq -r .attested)" "true"
+offline_out=$(DEPLOY=true bash "$ROOT/attest.sh" --config "$TMP/offline.toml" --json 2>/dev/null)
+assert_eq "…but not with a deploy under vm.startBroadcast" "$(jq -r '.failures[]' <<<"$offline_out")" \
+  "the script broadcasts from an EOA without rpc_env, so there is no record to check: set rpc_env, fork_block and senders, or remove the broadcast"
 
 # A producer on forge's default out directory writes beside the build artifacts,
 # which must neither hide an output nor count as one.
