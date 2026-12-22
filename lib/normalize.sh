@@ -123,7 +123,7 @@ while [[ $# -gt 0 ]]; do
     --refund-receiver) REFUND_RECEIVER="$2"; shift 2 ;;
     --print-digest)    PRINT_DIGEST=1; shift ;;
     --summary)         SUMMARY=1; shift ;;
-    -h|--help)         grep -E '^#' "$0" | sed -E 's/^#\??//' | sed -E 's/^ //'; exit 0 ;;
+    -h|--help)         source "$NORMALIZE_DIR/common.sh"; usage "$0"; exit 0 ;;
     *) die "unknown argument: $1 (try --help)" ;;
   esac
 done

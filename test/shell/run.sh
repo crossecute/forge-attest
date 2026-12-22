@@ -451,6 +451,21 @@ assert_contains "an unknown approval profile is refused" \
   "$(bash "$NESTED" --parent-safe "$RC_SAFE" --parent-hash "$RC_HASH" --child-safe "$RC_CHILD" \
        --child-nonce 205 --chain-id 1 --approval other 2>&1 >/dev/null)" "must be plain or preimage-suffix"
 
+group "--help prints only the header block"
+
+# Each script and a comment from its body, which is not help text.
+while IFS=$'\t' read -r script later; do
+  help=$(bash "$ROOT/$script" --help)
+  assert_contains "$script --help prints its usage" "$help" "Usage:"
+  if [[ "$help" == *"$later"* || "$help" == *'/usr/bin/env'* ]]; then
+    fail "$script --help prints nothing outside the header"
+  else pass "$script --help prints nothing outside the header"; fi
+done <<'CASES'
+attest.sh	In JSON mode stdout is reserved
+lib/normalize.sh	Canonical MultiSendCallOnly deployments
+lib/nested.sh	Solidity rejects chainId 0 outright
+CASES
+
 # ------------------------------------------------------------ 3. end-to-end run
 
 group "attest.sh: end-to-end against a batch-emitting producer"

@@ -62,8 +62,7 @@ while [[ $# -gt 0 ]]; do
     --keep) KEEP=1; shift ;;
     --attest) SUBMIT=1; shift ;;
     --) shift; WALLET=("$@"); break ;;
-    -h|--help)
-      grep -E '^#' "$0" | sed -E 's/^#\??//' | sed -E 's/^ //'; exit 0 ;;
+    -h|--help) usage "$0"; exit 0 ;;
     *) die "unknown argument: $1 (try --help)" ;;
   esac
 done

@@ -17,6 +17,11 @@ warn() { printf '  %s!%s %s\n' "$C_YELLOW" "$C_RESET" "$*"; }
 fail() { printf '  %s✗%s %s\n' "$C_RED" "$C_RESET" "$*"; }
 die()  { printf '%serror:%s %s\n' "$C_RED" "$C_RESET" "$*" >&2; exit 1; }
 
+# The comment block that opens a script, without the shebang: its --help text.
+usage() { # <script>
+  awk 'NR == 1 { next } !/^#/ { exit } { sub(/^# ?/, ""); print }' "$1"
+}
+
 # --- minimal TOML reader ------------------------------------------------------
 # Supports flat `key = "value"` / `key = value` lines and ignores comments and
 # [section] headers. Values are returned verbatim (quotes stripped). Good enough
