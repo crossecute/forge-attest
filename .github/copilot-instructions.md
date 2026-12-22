@@ -67,10 +67,10 @@ Include it in the comment. If you could not write or run one, say so.
    exit code and the `--json` verdict must agree, because both come from
    `FAILURES`.
 2. **Canonical form and pins.** A change to what `lib/normalize.sh` emits (key
-   order, quoting, casing, defaults) changes every pinned
-   `expected_canonical_sha256`. A change to the verdict's field names or meaning
-   breaks every `--json` and Action consumer. Either needs to be called out in the
-   PR, not slipped in.
+   order and quoting, set by `canonical_safe_tx` in `lib/common.sh`, casing,
+   defaults) changes every pinned `expected_canonical_sha256`. A change to the
+   verdict's field names or meaning breaks every `--json` and Action consumer.
+   Either needs to be called out in the PR, not slipped in.
 3. **Two derivations agree.** `lib/normalize.sh` and `test/SafeTx.sol` implement
    the same folding: format detection, batch modes, the MultiSend defaults per Safe
    version, and `lib/multisend-exceptions.json`. `lib/derive.sh` and `SafeTxLib.hash`

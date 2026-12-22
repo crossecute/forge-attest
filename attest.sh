@@ -112,6 +112,14 @@ n_claims=$(jq '.claims | length' "$MODEL")
 cfg()     { jq -r --argjson i "$1" --arg k "$2" '.claims[$i][$k]' "$MODEL"; }
 run_cfg() { jq -r --argjson i "$1" --arg k "$2" '.runs[$i][$k]' "$MODEL"; }
 claims_of_run() { jq -r --argjson r "$1" '.claims | to_entries[] | select(.value.run == $r) | .key' "$MODEL"; }
+# How a message names a run.
+run_label() { # <run index>
+  if (( n_runs > 1 )); then
+    printf 'run %d (%s)' "$(($1 + 1))" "$(run_cfg "$1" script)"
+  else
+    printf 'the script'
+  fi
+}
 
 derived_output() {
   local run
@@ -339,8 +347,8 @@ for (( r = 0; r < n_runs; r++ )); do
   rpc_env=$(run_cfg "$r" rpc_env)
   fork_block=$(run_cfg "$r" fork_block)
   mapfile -t senders < <(run_cfg "$r" senders | jq -r '.[] | ascii_downcase')
-  label="the script"
-  (( n_runs > 1 )) && { label="run $((r + 1)) ($script)"; printf '    run %d   : %s\n' "$((r + 1))" "$script"; }
+  label=$(run_label "$r")
+  (( n_runs > 1 )) && printf '    run %d   : %s\n' "$((r + 1))" "$script"
   mapfile -t producer_env < <(run_cfg "$r" env | jq -r 'to_entries[] | "\(.key)=\(.value)"')
   # Profiles can change output directories. Use the producer's environment for
   # both directory discovery and execution, without exporting it to the verifier.
@@ -761,8 +769,7 @@ for (( r = 0; r < n_runs; r++ )); do
   RUN_LANDED[r]='[]'
   [[ -s "$WORK/eoa.$r.json" && "$(jq length "$WORK/eoa.$r.json")" != 0 ]] || continue
   [[ -n "$(run_cfg "$r" fork_block)" && "$(run_cfg "$r" senders)" != '[]' ]] || continue
-  label="the script"
-  (( n_runs > 1 )) && label="run $((r + 1)) ($(run_cfg "$r" script))"
+  label=$(run_label "$r")
   step "Senders' transactions on chain ($label)"
   required=$(( REQUIRE_LIVE || SUBMIT ))
   if ! ETH_RPC_URL="${RUN_RPC[r]}" bash "$SCRIPT_DIR/lib/landed.sh" "$WORK/eoa.$r.json" \
@@ -1016,11 +1023,12 @@ fi
 # so this runs unconditionally and the two report formats cannot drift apart.
 # Lists go in as JSON arrays: as positional args, a string starting with `-`
 # would be parsed as a jq option.
-lines_json() { printf '%s\n' "$@" | jq -cRn '[inputs | select(. != "")]'; }
+nonblank_json() { jq -cRn '[inputs | select(. != "")]'; } # stdin lines as a JSON array
+lines_json() { printf '%s\n' "$@" | nonblank_json; }
 
 claim_json() { # <claim index>
   local i="$1" fails='[]'
-  [[ -f "$WORK/fail.$i" ]] && fails=$(jq -cRn '[inputs | select(. != "")]' <"$WORK/fail.$i")
+  [[ -f "$WORK/fail.$i" ]] && fails=$(nonblank_json <"$WORK/fail.$i")
   jq -n \
     --argjson failures "$fails" \
     --argjson run "$(cfg "$i" run)" \
@@ -1082,7 +1090,7 @@ for (( r = 0; r < n_runs; r++ )); do
     --argjson env "$(run_cfg "$r" env)" \
     --arg chain_id "${RUN_CHAIN[r]}" --arg block "${RUN_BLOCK[r]}" \
     --arg fork_block "$(run_cfg "$r" fork_block)" --arg sig "${RUN_SIG[r]:-}" --arg capture "$(run_cfg "$r" capture)" --argjson senders "$(run_cfg "$r" senders)" \
-    --argjson written "$(jq -cRn '[inputs | select(. != "")]' <"$WORK/outputs.$r" 2>/dev/null || echo '[]')" \
+    --argjson written "$(nonblank_json <"$WORK/outputs.$r" 2>/dev/null || echo '[]')" \
     --argjson txs "$(jq -c 'map(del(.input, .to, .value))' <<<"$txs")" \
     '{script: $script, env: $env, rpc_env: $rpc_env, chain_id: $chain_id, block: $block,
       fork_block: $fork_block, sig: $sig, senders: $senders, written: $written, sender_transactions: $txs}

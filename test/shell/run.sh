@@ -235,7 +235,7 @@ assert_contains "rejects an inner delegatecall under a chain-specific CallOnly" 
 # A missing exceptions table means the divergent-chain guard is not running. That
 # must be loud, not a silent fallback to guessing the canonical address.
 assert_contains "a missing exceptions table is fatal, not skipped" \
-  "$(cp "$NORMALIZE" "$TMP/detached.sh"; bash "$TMP/detached.sh" --input "$FIX/tx-builder-frax-optimism.json" \
+  "$(cp "$NORMALIZE" "$TMP/detached.sh"; cp "$ROOT/lib/common.sh" "$TMP/"; bash "$TMP/detached.sh" --input "$FIX/tx-builder-frax-optimism.json" \
        --safe "$SAFE" --nonce 42 2>&1 >/dev/null)" \
   "cannot check whether chain 10 uses the canonical MultiSendCallOnly"
 
