@@ -60,4 +60,6 @@ Each claim carries its own verdict and failures. The top-level `failures` lists
 them all, each prefixed with the claim's `output_path`, plus any failure of a run
 itself. A run's `sender_transactions` lists what it simulated from pinned senders,
 each with its `from`, `nonce`, `contract` and on-chain `state`. A flat claim's
-document gains `fork_block` and `sender_transactions` only when it has some.
+document gains `fork_block` and `sender_transactions` only when it has some. A run
+with a `sig` (set, or the `zeus-traces` default) or with `capture` also adds that
+key and `fork_block`.

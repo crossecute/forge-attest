@@ -99,8 +99,8 @@ caller gets both without scraping colours:
 ./attest.sh --json 2>/dev/null | jq -r '.hashes.safe_tx'
 ```
 
-[`docs/verdict.md`](docs/verdict.md) describes every field, including the document
-a config with several claims gets.
+[`docs/verdict.md`](docs/verdict.md) describes the document, including the one a
+config with several claims gets.
 
 ### Signing off from the command line
 
