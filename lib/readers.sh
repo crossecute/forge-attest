@@ -93,7 +93,7 @@ reader_decoded() {
     norm_addr "$(jget .meta.createdFromSafeAddress)" >/dev/null
   fi
   local count i tx method n j name typ arg value data signature encoded key used payable
-  local output='[]'
+  local output=()
   count=$(jq_root '.transactions | length')
   for (( i=0; i<count; i++ )); do
     tx=$(jq_root -c --argjson i "$i" '.transactions[$i]')
@@ -148,9 +148,10 @@ reader_decoded() {
         || die "method inputs without a method descriptor"
     fi
     tx=$(jq -c 'del(.contractMethod,.contractInputsValues)' <<<"$tx")
-    output=$(jq -c --argjson tx "$tx" '. + [$tx]' <<<"$output")
+    output+=("$tx")
   done
-  J=$(jq_root -c --argjson txs "$output" '.transactions = $txs')
+  # Through a file, not an argument: the calls can exceed the 128 KiB a single argument may hold.
+  J=$(jq_root -c --slurpfile txs <(printf '%s\n' "${output[@]}") '.transactions = $txs')
 }
 
 # zeus-traces: the calls a Zeus MultisigBuilder script makes as its multisig, read

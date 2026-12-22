@@ -34,4 +34,16 @@ decoded CALL-only profile	.transactions[0].operation="1"
 decoded call count limit	.transactions = [range(0;129) | {to:"0x000000000000000000000000000000000000bEEF"}]
 CASES
 reader_reject "decoded needs an explicit profile" '.' tx-builder-decoded.json tx-builder-decoded "" --nonce 42
+# Over the 128 KiB a single argument may hold, as several calls and as one. The
+# ordinary reader takes the same file, so it is what the result must equal.
+for shape in "4 20000" "1 70000"; do
+  read -r calls bytes <<<"$shape"
+  jq -n --argjson calls "$calls" --argjson bytes "$bytes" '{version: "1.0", chainId: "1",
+    transactions: [range(0; $calls) | {to: "0x000000000000000000000000000000000000bEEF", data: ("0x" + "ab" * $bytes)}]}' \
+    >"$TMP/large-decoded.json"
+  large_args=(--input "$TMP/large-decoded.json" --safe 0x111CEEee040739fD91D29C34C33E6B3E112F2177 --nonce 42)
+  want=$(bash "$NORMALIZE" "${large_args[@]}" | sha256sum)
+  assert_eq "a static-v1 batch of $calls call(s) over 128 KiB normalises" \
+    "$(bash "$NORMALIZE" "${large_args[@]}" --profile static-v1 2>&1 | sha256sum)" "$want"
+done
 reader_e2e tx-builder-decoded.json tx-builder-decoded static-v1 --nonce 42
