@@ -593,7 +593,8 @@ attest_claim() { # <claim index>
 
   # --- 5a. derive the Safe tx hash via cast -----------------------------------
   step "Deriving Safe tx hash (cast)"
-  eval "$(bash "$SCRIPT_DIR/lib/derive.sh" "$canonical")"   # sets DOMAIN_HASH / MESSAGE_HASH / SAFE_TX_HASH
+  derive_hashes "$canonical" \
+    || { record_fail "cannot derive the Safe tx hash for Safe $(jq -r .safeVersion "$canonical") (see the error above)" "$i"; return; }
   cast_hash=$(lc "$SAFE_TX_HASH")
   R_HASH[i]="$cast_hash" R_DOMAIN[i]="$DOMAIN_HASH" R_MESSAGE[i]="$MESSAGE_HASH"
   printf '    domain   : %s\n' "$DOMAIN_HASH"
@@ -669,7 +670,8 @@ attest_claim() { # <claim index>
       --approval "${child_approval:-plain}" ${child_approval:+--parent-canonical "$canonical"} >"$WORK/child.$i.json" \
       || die "could not construct the nested approval"
 
-    eval "$(bash "$SCRIPT_DIR/lib/derive.sh" "$WORK/child.$i.json")"
+    derive_hashes "$WORK/child.$i.json" \
+      || { record_fail "cannot derive the nested approval hash (see the error above)" "$i"; return; }
     child_hash=$(lc "$SAFE_TX_HASH")
 
     printf '    child    : %s nonce %s\n' "$child_safe" "$child_nonce"

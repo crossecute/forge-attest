@@ -66,7 +66,7 @@ nonce=$(get .nonce)
 [[ "$nonce" =~ ^[0-9]{1,18}$ ]] || die "propose.sh: nonce $nonce is not a decimal of at most 18 digits"
 
 # The canonical file must still be the one that was attested.
-eval "$(bash "$SCRIPT_DIR/derive.sh" "$canonical")"
+derive_hashes "$canonical" || die "propose.sh: cannot derive the Safe tx hash of $canonical"
 [[ "$(lc "$SAFE_TX_HASH")" == "$hash" ]] \
   || die "canonical form hashes to $(lc "$SAFE_TX_HASH"), not the attested $hash"
 

@@ -1100,8 +1100,9 @@ To report a vulnerability, see [SECURITY.md](SECURITY.md).
   that the transaction does what you want. Review the script.
 - A malicious producer commit that you then pin. You are attesting to a specific
   commit, so pin one you have reviewed.
-- Safe contract versions `< 1.3.0` in the offline deriver (checks #3/#4). The live
-  check (#5) still handles them via `safe-tx-hashes-util`.
+- Safe contract versions `< 1.3.0`. The offline derivation (check #3) refuses their
+  domain, so the claim is `NOT ATTESTED` and no live check runs for it.
+  [`lib/safe_hashes.sh`](lib/safe_hashes.sh), run by hand, computes their hashes.
 - Batch entries expressed as `contractMethod` plus inputs with no encoded calldata,
   except the explicit `static-v1` profile described above.
   These are refused rather than guessed at.

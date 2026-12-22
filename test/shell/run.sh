@@ -614,6 +614,34 @@ if bash "$ROOT/attest.sh" --config "$TMP/e2e-hash-only.toml" >/dev/null 2>&1; th
   pass "pinning expected_safe_tx_hash alone is enough to attest"
 else fail "pinning expected_safe_tx_hash alone is enough to attest"; fi
 
+group "attest.sh: a Safe too old to derive fails its claim"
+
+jq '.safeVersion = "1.1.1"' "$FIX/safe-tx-single.json" >"$TMP/old-safe.json"
+# The old claim follows one that derived, whose hashes must not stand in for its own.
+cat >"$TMP/old-safe.toml" <<EOF
+producer_repo   = "file://$PRODUCER"
+producer_commit = "$PRODUCER_COMMIT"
+producer_setup  = "mkdir -p out && cp '$TMP/old-safe.json' out/old.json"
+[[run]]
+script = "script/BuildBatch.s.sol:BuildBatch"
+[[run.claim]]
+output_path  = "out/batch.json"
+safe_address = "$SAFE"
+safe_nonce   = "7"
+expected_safe_tx_hash = "$E2E_HASH"
+[[run.claim]]
+output_path  = "out/old.json"
+expected_output_sha256 = "$(canonical_sha <"$TMP/old-safe.json")"
+EOF
+old_out=$(bash "$ROOT/attest.sh" --config "$TMP/old-safe.toml" --json 2>"$TMP/old.err")
+assert_eq "a Safe < 1.3.0 is NOT ATTESTED, with a verdict" "$(jq -r .attested <<<"$old_out")" "false"
+assert_eq "…failing only its own claim, saying why" "$(jq -r '.failures[]' <<<"$old_out")" \
+  "[out/old.json] cannot derive the Safe tx hash for Safe 1.1.1 (see the error above)"
+assert_eq "…and taking no hash from the claim before it" \
+  "$(jq -r '.claims[1].hashes | .safe_tx + .domain + .message' <<<"$old_out")" ""
+assert_contains "…with the deriver's reason in the report" "$(cat "$TMP/old.err")" \
+  "Safe version 1.1.1 < 1.3.0 is not supported"
+
 group "attest.sh: an output file committed at the pinned commit"
 
 # Producers such as frax-oft-upgradeable commit their generated JSON, and some
@@ -1056,6 +1084,13 @@ assert_eq "…nor to the environment's URL without https" \
   "$(key_sent_to http://stub.invalid/tx-service/eth)" "withheld"
 assert_eq "a claim naming the environment's URL gets the key" \
   "$(key_sent_to https://stub.invalid/tx-service/eth/ --service-url https://stub.invalid/tx-service/eth)" "sent"
+
+bash "$NORMALIZE" --input "$TMP/old-safe.json" >"$TMP/old-canon.json" 2>/dev/null
+stub_state 7 '[]'
+propose "$TMP/old-canon.json" "$E2E_HASH" "$OWNER_PK" >/dev/null
+assert_contains "a canonical file that cannot be derived is refused" "$(cat "$TMP/propose.err")" \
+  "cannot derive the Safe tx hash of"
+assert_eq "…before the service is asked anything" "$(cat "$STUB/log" 2>/dev/null)" ""
 
 group "attest.sh --attest: only an attested transaction is sent"
 

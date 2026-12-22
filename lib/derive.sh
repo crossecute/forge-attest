@@ -11,7 +11,8 @@
 #           SAFE_TX_HASH=0x...    (final 0x19 0x01 digest = what owners sign)
 #
 # Only Safe >= 1.3.0 domains are derived here (chainId in the domain, `baseGas`
-# field name). For older Safes, rely on the vendored safe_hashes.sh instead.
+# field name). An older version exits 2; the vendored safe_hashes.sh, run by hand,
+# computes its hashes.
 set -euo pipefail
 
 json="${1:?usage: derive.sh <safe-tx.json>}"

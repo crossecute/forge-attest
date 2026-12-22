@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # common.sh: logging helpers and a tiny flat-TOML reader for forge-attest.
 
+COMMON_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
 # --- pretty logging (no color when not a tty) ---------------------------------
 if [[ -t 1 ]]; then
   C_RESET=$'\033[0m'; C_BOLD=$'\033[1m'; C_GREEN=$'\033[32m'
@@ -39,10 +41,19 @@ toml_get() {
 # normalise a hex string to lowercase 0x-prefixed
 lc() { printf '%s' "${1,,}"; }
 
+# derive_hashes <canonical json>: sets DOMAIN_HASH, MESSAGE_HASH and SAFE_TX_HASH
+# from derive.sh, or returns its status with all three unset, so no caller can
+# read an earlier transaction's hashes.
+derive_hashes() {
+  local derived
+  unset DOMAIN_HASH MESSAGE_HASH SAFE_TX_HASH
+  derived=$(bash "$COMMON_DIR/derive.sh" "$1") || return
+  eval "$derived"
+}
+
 # --- network table ------------------------------------------------------------
 # Read as data from the vendored safe_hashes.sh, so the live check, propose.sh
 # and the status links resolve a network name the same way.
-COMMON_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 network_lookup() { # <API_URLS|CHAIN_IDS> <network>
   sed -n -E "/^declare -A -r $1=\(/,/^\)/ s/^[[:space:]]*\[\"$2\"\]=\"(.*)\"$/\1/p" \
     "$COMMON_DIR/safe_hashes.sh"
