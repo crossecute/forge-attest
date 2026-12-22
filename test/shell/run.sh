@@ -1109,28 +1109,32 @@ PATH="$STUB/bin:$PATH" STUB="$STUB" bash "$ROOT/lib/propose.sh" --canonical "$E2
 assert_eq "a network name resolves through safe_hashes.sh's base URL" \
   "$(head -1 "$STUB/log")" "GET https://api.safe.global/tx-service/eth/api/v1/safes/$SAFE/"
 
-# Only Safe's host and the environment's own URL get the key, and only over https.
-key_sent_to() { # <SAFE_TX_SERVICE_URL> [--service-url <url>] -> "sent" or "withheld", after a full proposal
+# A claim's URL that is neither the environment's nor Safe's own for the network
+# could report anything as queued, so nothing is signed for it or sent to it.
+key_sent_to() { # <SAFE_TX_SERVICE_URL> [--service-url <url>] -> "sent", "withheld" or "refused"
   stub_state 7 '[]'
   if ! PATH="$STUB/bin:$PATH" STUB="$STUB" SAFE_TX_SERVICE_URL="$1" SAFE_API_KEY=test-key \
        bash "$ROOT/lib/propose.sh" --canonical "$E2E_CANON" --hash "$E2E_HASH" --network ethereum "${@:2}" \
        -- --private-key "$OWNER_PK" >/dev/null 2>"$TMP/propose.err"; then
-    echo "propose failed"
+    if [[ ! -s "$STUB/log" ]] && grep -q 'only the claim names' "$TMP/propose.err"; then echo refused
+    else echo "propose failed"; fi
   elif [[ -f "$STUB/auth" ]]; then echo sent
   else echo withheld; fi
 }
 assert_eq "the API key goes to Safe's service" "$(key_sent_to "")" "sent"
-assert_eq "…but not to a service only the claim names" \
-  "$(key_sent_to "" --service-url https://other.invalid/tx-service/eth)" "withheld"
-assert_contains "…saying so" "$(cat "$TMP/propose.err")" "SAFE_API_KEY is not sent to this service"
-assert_eq "…nor to a claim's URL while the environment names another" \
-  "$(key_sent_to https://stub.invalid/tx-service/eth --service-url https://other.invalid/tx-service/eth)" "withheld"
-assert_eq "…nor to a host that only starts like Safe's" \
-  "$(key_sent_to "" --service-url https://api.safe.global.other.invalid/tx-service/eth)" "withheld"
-assert_eq "…nor to Safe's host without https" \
-  "$(key_sent_to "" --service-url http://api.safe.global/tx-service/eth)" "withheld"
-assert_eq "…nor to the environment's URL without https" \
+assert_eq "a service only the claim names is refused, before any request" \
+  "$(key_sent_to "" --service-url https://other.invalid/tx-service/eth)" "refused"
+assert_eq "…also while the environment names another" \
+  "$(key_sent_to https://stub.invalid/tx-service/eth --service-url https://other.invalid/tx-service/eth)" "refused"
+assert_eq "…also a host that only starts like Safe's" \
+  "$(key_sent_to "" --service-url https://api.safe.global.other.invalid/tx-service/eth)" "refused"
+assert_eq "…also Safe's host without https" \
+  "$(key_sent_to "" --service-url http://api.safe.global/tx-service/eth)" "refused"
+assert_eq "…also Safe's service for another chain" \
+  "$(key_sent_to "" --service-url https://api.safe.global/tx-service/sep)" "refused"
+assert_eq "the API key is not sent over plain http" \
   "$(key_sent_to http://stub.invalid/tx-service/eth)" "withheld"
+assert_contains "…saying so" "$(cat "$TMP/propose.err")" "SAFE_API_KEY is not sent over plain http"
 assert_eq "a claim naming the environment's URL gets the key" \
   "$(key_sent_to https://stub.invalid/tx-service/eth/ --service-url https://stub.invalid/tx-service/eth)" "sent"
 
@@ -1255,22 +1259,61 @@ assert_contains "…and calling it the submitted tx" "$(cat "$TMP/live.err")" \
 assert_eq "…asking Safe's public service" \
   "$(grep -vc '^https://api\.safe\.global/tx-service/eth/api/' "$LIVE/log")" "0"
 
-# A claim or environment that names its own service is what gets asked.
+# A claim or environment that names its own service is what gets asked. Only the
+# environment's URL, or Safe's own for the network, is believed about the queue.
 OWN=https://own.invalid/tx-service/eth
-{ cat "$TMP/e2e-propose.toml"; printf 'safe_tx_service_url = "%s/"\n' "$OWN"; } >"$TMP/e2e-own-service.toml"
-for how in claim environment; do
+CLAIM_ONLY="matches, but only the claim names the service that reports it"
+own_claim() { # <safe_tx_service_url>
+  { cat "$TMP/e2e-propose.toml"; printf 'safe_tx_service_url = "%s"\n' "$1"; } >"$TMP/e2e-own-service.toml"
+}
+own_run() { live_run --config "$TMP/e2e-own-service.toml" "$@"; }
+asked() { sed "s|^$OWN/api/.*|own|" "$LIVE/log" | sort -u; }
+own_claim "$OWN/"
+
+for how in environment "claim and the environment"; do
   rm -f "$LIVE/log"
-  if [[ "$how" == claim ]]; then
-    own_out=$(live_run --config "$TMP/e2e-own-service.toml" --require-live)
-  else
+  if [[ "$how" == environment ]]; then
     own_out=$(SAFE_TX_SERVICE_URL="$OWN" live_run --require-live)
+  else
+    own_out=$(SAFE_TX_SERVICE_URL="$OWN" own_run --require-live)
   fi
   assert_eq "a service named by the $how is ATTESTED once it has the tx queued" \
-    "$(jq -r .attested <<<"$own_out")" "true"
-  assert_eq "…and is the only one the live check asks" \
-    "$(sed "s|^$OWN/api/.*|own|" "$LIVE/log" | sort -u)" "own"
+    "$(jq -r '[.attested, .hashes.safe_tx_live] | join(" ")' <<<"$own_out")" "true $E2E_HASH"
+  assert_eq "…and is the only one the live check asks" "$(asked)" "own"
   assert_contains "…and is named in the report" "$(cat "$TMP/live.err")" "service  : $OWN"
 done
+
+rm -f "$LIVE/log"
+own_out=$(own_run --require-live)
+assert_eq "a service only the claim names cannot pass --require-live" \
+  "$(jq -r '.failures[]' <<<"$own_out")" "queued Safe tx at nonce 7 $CLAIM_ONLY"
+assert_eq "…reporting no live hash" "$(jq -r .hashes.safe_tx_live <<<"$own_out")" ""
+assert_eq "…though it was asked" "$(asked)" "own"
+
+own_out=$(own_run)
+assert_eq "without --require-live its match is not counted" \
+  "$(jq -r '[.attested, .hashes.safe_tx_live] | join(" ")' <<<"$own_out")" "true "
+assert_contains "…and the verdict does not say queued" "$(cat "$TMP/live.err")" \
+  "ATTESTED  the derived Safe tx is exactly the output of"
+assert_contains "…saying the queue was not checked" "$(cat "$TMP/live.err")" "(queue not checked)"
+printf '%s\n' "$own_out" >"$TMP/own-verdict.json"
+assert_contains "…nor does the job summary" \
+  "$(bash "$ROOT/lib/summary.sh" "$TMP/own-verdict.json" "$TMP/live.err")" "The queue was not checked."
+
+own_claim https://api.safe.global/tx-service/eth/
+assert_eq "a claim naming Safe's service for its network is believed" \
+  "$(own_run --require-live | jq -r .hashes.safe_tx_live)" "$E2E_HASH"
+own_claim https://api.safe.global/tx-service/sep
+assert_eq "…but not one naming Safe's service for another chain" \
+  "$(own_run --require-live | jq -r '.failures[]')" "queued Safe tx at nonce 7 $CLAIM_ONLY"
+
+own_claim "$OWN"
+{ live_tx "$E2E_CANON"; live_tx "$TMP/live-other.json"; } | live_queue
+assert_eq "a competing transaction from a claim's service still fails" \
+  "$(own_run | jq -r '.failures[]')" "several transactions are queued at nonce 7"
+live_tx "$TMP/live-other.json" | live_queue
+assert_eq "…and so does a different one" "$(own_run | jq -r '.failures[]')" \
+  "queued Safe tx ($(safe_tx_hash "$TMP/live-other.json")) != attested ($E2E_HASH)"
 
 { live_tx "$E2E_CANON"; live_tx "$TMP/live-other.json"; } | live_queue
 SECONDS=0
@@ -1342,6 +1385,13 @@ stub_state 7 '[]'
 na_out=$(nested_attest "$TMP/e2e-attest-nested.toml" --require-live)
 assert_eq "--require-live still requires the parent's queue" "$(jq -r '.failures[]' <<<"$na_out")" \
   "Safe Transaction Service unreachable or no tx at nonce 7"
+
+{ cat "$TMP/e2e-attest-nested.toml"; printf 'safe_tx_service_url = "%s"\n' "$OWN"; } >"$TMP/e2e-nested-own.toml"
+live_tx "$E2E_CANON" | live_queue "queue.${SAFE,,}.json"
+assert_eq "a claim-only service cannot pass the child's live check either" \
+  "$(live_run --config "$TMP/e2e-nested-own.toml" --require-live | jq -r '.failures[]')" \
+  "queued Safe tx at nonce 7 $CLAIM_ONLY"$'\n'"queued Safe tx on the child at nonce 7 $CLAIM_ONLY"
+live_queue "queue.${SAFE,,}.json" </dev/null
 
 child_of "$OTHER_HASH" >"$TMP/child-other.json"
 live_tx "$TMP/child-other.json" | live_queue "queue.${CHILD,,}.json"
@@ -1792,14 +1842,14 @@ assert_eq "a child approval at another claim's Safe and nonce is NOT ATTESTED" \
 
 group "attest.sh --attest: several claims"
 
-# Each claim names its own service, as two chains would have.
+# Each chain's service comes from the table.
 propose_multi() { # <config> -> verdict on stdout, report in $TMP/pm.err
   PATH="$STUB/bin:$PATH" STUB="$STUB" bash "$ROOT/attest.sh" --config "$1" --json --attest \
     -- --private-key "$OWNER_PK" 2>"$TMP/pm.err"
 }
 { multi_head Multi
-  claim10 'safe_tx_service_url = "https://stub.invalid/tx-service/oeth"' 'safe_ui_prefix = "oeth"'
-  claim8453 'safe_tx_service_url = "https://stub.invalid/tx-service/base"'
+  claim10 'safe_ui_prefix = "oeth"'
+  claim8453
 } >"$TMP/pm.toml"
 stub_state 0 '[]'
 pm_out=$(propose_multi "$TMP/pm.toml")
@@ -1812,7 +1862,18 @@ assert_contains "…with a row per chain in the report" "$(cat "$TMP/pm.err")" "
 assert_contains "…showing each submission" "$(cat "$TMP/pm.err")" "✓ proposed"
 assert_eq "…linking the claim that names its Safe{Wallet} prefix" "$(jq -r '.claims[0].proposal.url' <<<"$pm_out")" \
   "https://app.safe.global/transactions/tx?safe=oeth:$SAFE_CS&id=multisig_${SAFE_CS}_$HASH10"
-assert_eq "…and not guessing one for a self-hosted service" "$(jq -r '.claims[1].proposal.url' <<<"$pm_out")" ""
+assert_contains "…and taking it from the table for one that does not" "$(jq -r '.claims[1].proposal.url' <<<"$pm_out")" \
+  "safe=base:$SAFE_CS"
+
+{ multi_head Multi
+  claim10
+  claim8453 'safe_tx_service_url = "https://stub.invalid/tx-service/base"'
+} >"$TMP/pm-own.toml"
+stub_state 0 '[]'
+own_multi_out=$(propose_multi "$TMP/pm-own.toml")
+assert_eq "one claim's untrusted service sends nothing on any chain" "$(posts)" "0"
+assert_contains "…saying nothing was signed" "$(cat "$TMP/pm.err")" "nothing was signed or sent"
+assert_contains "…and why" "$(cat "$TMP/pm.err")" "only the claim names https://stub.invalid/tx-service/base"
 
 # A nonce already used on one chain is found before anything is signed.
 stub_state 4 '[]'
@@ -1832,7 +1893,7 @@ assert_contains "one SAFE_TX_SERVICE_URL for several claims is refused" "$(jq -r
 assert_eq "…before anything is sent" "$(posts)" "0"
 
 { multi_head Multi
-  claim10 'safe_tx_service_url = "https://stub.invalid/tx-service/oeth"'
+  claim10
   claim8453 'live = false'
 } >"$TMP/pm-manual.toml"
 stub_state 0 '[]'

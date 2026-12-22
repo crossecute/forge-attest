@@ -80,6 +80,14 @@ service_override() { # <url>
   printf '%s' "${url%/}"
 }
 
+# Whether <base> may speak for <network>: it is SAFE_TX_SERVICE_URL or Safe's
+# own service for that network. A claim chooses its own URL, and a transaction's
+# hash follows from public inputs, so any other service can report it as queued.
+service_trusted() { # <base> <network>
+  local env_url="${SAFE_TX_SERVICE_URL:-}"
+  [[ -z "$1" || "$1" == "${env_url%/}" || "$1" == "$(network_service "$2")" ]]
+}
+
 # Filter for text from an untrusted source before it is printed: drops colour
 # codes, then every byte outside printable ASCII except tab and newline, so the
 # text cannot carry escapes that rewrite the terminal.

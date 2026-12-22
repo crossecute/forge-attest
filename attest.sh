@@ -821,7 +821,7 @@ if [[ "$SUBMIT" == 1 ]]; then
     done
     if [[ -n "${SAFE_TX_SERVICE_URL:-}" ]] && (( ${#eligible[@]} > 1 )); then
       refused=1
-      record_fail "SAFE_TX_SERVICE_URL names one service for every claim; set safe_tx_service_url per claim"
+      record_fail "SAFE_TX_SERVICE_URL names one service for every claim; unset it for several claims"
     fi
   fi
 
@@ -913,7 +913,8 @@ fi
 # --- 9. live integrity: compare against the Safe Transaction Service ----------
 # live_check <claim> <network> <safe> <nonce> <expected hash> <required> <where>
 # Compares what is queued at <nonce> with <expected hash>. A competing or
-# different transaction always fails; one that cannot be read fails only when
+# different transaction always fails. One that cannot be read, or that matches
+# on a service only the claim names, is not a check: it fails only when
 # <required>. <where> is "" for the claim's Safe and " on the child" for the
 # approval. Sets LIVE_HASH and, for the status table, LIVE_STATE.
 live_check() {
@@ -940,12 +941,22 @@ live_check() {
     LIVE_STATE="${ST_STATE[i]:-} · not in queue"
   else
     printf '    safeTx   : %s\n' "$LIVE_HASH"
-    if [[ "$LIVE_HASH" == "$want" ]]; then
+    if [[ "$LIVE_HASH" != "$want" ]]; then
+      record_fail "queued Safe tx$where ($LIVE_HASH) != attested ($want)" "$i"
+      LIVE_STATE="✗ queued ≠ attested"
+    elif service_trusted "$svc" "$net"; then
       ok "queued Safe tx$where matches the attested hash"
       LIVE_STATE="${ST_STATE[i]:-} · queued"
     else
-      record_fail "queued Safe tx$where ($LIVE_HASH) != attested ($want)" "$i"
-      LIVE_STATE="✗ queued ≠ attested"
+      # An empty hash is what every report reads as "queue not checked".
+      LIVE_HASH=""
+      msg="queued Safe tx$where at nonce $nonce matches, but only the claim names the service that reports it"
+      if [[ "$required" == 1 ]]; then
+        record_fail "$msg" "$i"
+      else
+        warn "$msg: not counted (set SAFE_TX_SERVICE_URL to it to trust it)"
+      fi
+      LIVE_STATE="${ST_STATE[i]:-} · queue not checked"
     fi
   fi
 }

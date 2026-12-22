@@ -14,10 +14,12 @@
 #         With --preflight it stops before signing, and PROPOSE_ACTION is what a
 #         full run would do. Nothing is sent.
 #
-# Env:    SAFE_API_KEY         sent as a Bearer token, only over https and only to
-#                              Safe's service or SAFE_TX_SERVICE_URL
+# Env:    SAFE_API_KEY         sent as a Bearer token, only over https
 #         SAFE_TX_SERVICE_URL  service base without `/api`, used when
 #                              --service-url is not given (self-hosted, tests)
+#
+# --service-url carries a claim's URL, and is refused unless it is Safe's service
+# for --network or SAFE_TX_SERVICE_URL.
 #
 # Keys never pass through this script: signing is `cast wallet sign` with the
 # caller's wallet flags. The typed data is built from the canonical form and the
@@ -81,14 +83,11 @@ if [[ -z "$base" ]]; then
 fi
 api="$base/api"
 
-# A claim can name the service, and on a fork PR the claim is the attacker's, so
-# the key follows only a destination the claim did not choose.
+# The live check would not count what this service reports, so stop before signing.
+service_trusted "$base" "$network" \
+  || die "only the claim names $(printf '%s' "$base" | printable): set SAFE_TX_SERVICE_URL to it to trust it"
 api_key=""
-env_url="${SAFE_TX_SERVICE_URL:-}"
-if [[ "$base" == https://* ]] \
-   && [[ "$base" == https://api.safe.global/* || "$base" == "${env_url%/}" ]]; then
-  api_key="${SAFE_API_KEY:-}"
-fi
+[[ "$base" == https://* ]] && api_key="${SAFE_API_KEY:-}"
 
 # api <METHOD> <path> [body file] -> response body in $TMP/resp, status on stdout
 api() {
@@ -114,7 +113,7 @@ printf '    service  : %s\n' "$base"
 if [[ -z "${SAFE_API_KEY:-}" ]]; then
   warn "SAFE_API_KEY is not set: the service may reject or rate-limit requests"
 elif [[ -z "$api_key" ]]; then
-  warn "SAFE_API_KEY is not sent to this service: it goes only over https, to Safe's service or SAFE_TX_SERVICE_URL"
+  warn "SAFE_API_KEY is not sent over plain http"
 fi
 
 # --- signer and Safe state ----------------------------------------------------
