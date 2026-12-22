@@ -69,7 +69,7 @@ while [[ $# -gt 0 ]]; do
     --safe-version) SAFE_VERSION="$2"; shift 2 ;;
     --approval)     APPROVAL="$2"; shift 2 ;;
     --parent-canonical) PARENT_CANONICAL="$2"; shift 2 ;;
-    -h|--help)      grep -E '^#' "$0" | sed -E 's/^#\??//' | sed -E 's/^ //'; exit 0 ;;
+    -h|--help)      source "$(dirname "${BASH_SOURCE[0]}")/common.sh"; usage "$0"; exit 0 ;;
     *) die "unknown argument: $1 (try --help)" ;;
   esac
 done

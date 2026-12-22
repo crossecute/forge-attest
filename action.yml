@@ -21,9 +21,11 @@ inputs:
   require-live:
     description: >
       Fail when the Safe Transaction Service is unreachable, has no transaction
-      queued at the configured nonce, or the claim leaves safe_network,
-      safe_address or safe_nonce blank. Off by default so a run still attests the
-      script output when the service is down; turn it on to gate a live queue.
+      queued at the configured nonce, only the claim names the service that
+      reports it (set SAFE_TX_SERVICE_URL to trust one), or the claim leaves
+      safe_network, safe_address or safe_nonce blank. Off by default so a run
+      still attests the script output when the service is down; turn it on to
+      gate a live queue.
     required: false
     default: "false"
   install-foundry:

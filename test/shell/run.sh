@@ -451,6 +451,21 @@ assert_contains "an unknown approval profile is refused" \
   "$(bash "$NESTED" --parent-safe "$RC_SAFE" --parent-hash "$RC_HASH" --child-safe "$RC_CHILD" \
        --child-nonce 205 --chain-id 1 --approval other 2>&1 >/dev/null)" "must be plain or preimage-suffix"
 
+group "--help prints only the header block"
+
+# Each script and a comment from its body, which is not help text.
+while IFS=$'\t' read -r script later; do
+  help=$(bash "$ROOT/$script" --help)
+  assert_contains "$script --help prints its usage" "$help" "Usage:"
+  if [[ "$help" == *"$later"* || "$help" == *'/usr/bin/env'* ]]; then
+    fail "$script --help prints nothing outside the header"
+  else pass "$script --help prints nothing outside the header"; fi
+done <<'CASES'
+attest.sh	In JSON mode stdout is reserved
+lib/normalize.sh	Canonical MultiSendCallOnly deployments
+lib/nested.sh	Solidity rejects chainId 0 outright
+CASES
+
 # ------------------------------------------------------------ 3. end-to-end run
 
 group "attest.sh: end-to-end against a batch-emitting producer"
@@ -548,6 +563,8 @@ assert_contains "…and says so" "$e2e_out" "ATTESTED"
 assert_contains "…reporting the detected format" "$e2e_out" "format   : tx-builder"
 assert_contains "…and the inner transaction count" "$e2e_out" "inner tx : 2"
 assert_contains "…with Solidity agreeing with cast" "$e2e_out" "Solidity agrees with cast"
+assert_contains "…not claiming a queue it never read" "$e2e_out" \
+  "ATTESTED  the derived Safe tx is exactly the output of script/BuildBatch.s.sol:BuildBatch@${PRODUCER_COMMIT:0:12} (queue not checked)"
 
 mkdir -p "$TMP/relative-forge"
 ln -s "$(type -P forge)" "$TMP/relative-forge/forge"
@@ -611,6 +628,68 @@ write_config "$TMP/e2e-hash-only.toml" "" "$E2E_HASH"
 if bash "$ROOT/attest.sh" --config "$TMP/e2e-hash-only.toml" >/dev/null 2>&1; then
   pass "pinning expected_safe_tx_hash alone is enough to attest"
 else fail "pinning expected_safe_tx_hash alone is enough to attest"; fi
+
+group "attest.sh: runs from one checkout do not share files"
+
+# Before the first run's cross-check, a stand-in forge does a whole second run, so
+# that the second run's files are the newest ones when the first is verified.
+mkdir -p "$TMP/overlap/bin"
+cat >"$TMP/overlap/bin/forge" <<'EOF'
+#!/usr/bin/env bash
+if [[ "$1" == test && -n "${OVERLAP_CONFIG:-}" ]]; then
+  config="$OVERLAP_CONFIG"; unset OVERLAP_CONFIG
+  bash "$OVERLAP_ROOT/attest.sh" --config "$config" --json >"$OVERLAP_VERDICT" 2>/dev/null
+fi
+exec "$REAL_FORGE" "$@"
+EOF
+chmod +x "$TMP/overlap/bin/forge"
+# The second run attests a different transaction, so reading its files shows.
+bash "$NORMALIZE" --input "$FIX/safe-tx-single.json" >"$TMP/overlap-canon.json" 2>/dev/null
+cat >"$TMP/overlap.toml" <<EOF
+producer_repo   = "file://$PRODUCER"
+producer_commit = "$PRODUCER_COMMIT"
+producer_setup  = "mkdir -p out && cp '$FIX/safe-tx-single.json' out/other.json"
+producer_script = "script/BuildBatch.s.sol:BuildBatch"
+output_path     = "out/other.json"
+unclaimed       = ["out/batch.json"]
+expected_safe_tx_hash = "$(safe_tx_hash "$TMP/overlap-canon.json")"
+EOF
+run_dirs=$(compgen -G "$ROOT/out/run.*")
+real_forge=$(type -P forge)
+outer_out=$(PATH="$TMP/overlap/bin:$PATH" REAL_FORGE="$real_forge" OVERLAP_ROOT="$ROOT" \
+  OVERLAP_CONFIG="$TMP/overlap.toml" OVERLAP_VERDICT="$TMP/inner.json" \
+  bash "$ROOT/attest.sh" --config "$TMP/e2e.toml" --json 2>/dev/null)
+assert_eq "a run overlapped by another claim's run is ATTESTED" "$(jq -r .attested <<<"$outer_out")" "true"
+assert_eq "…as is the overlapping one" "$(jq -r .attested "$TMP/inner.json")" "true"
+assert_eq "…and neither leaves its directory behind" "$(compgen -G "$ROOT/out/run.*")" "$run_dirs"
+
+group "attest.sh: a Safe too old to derive fails its claim"
+
+jq '.safeVersion = "1.1.1"' "$FIX/safe-tx-single.json" >"$TMP/old-safe.json"
+# The old claim follows one that derived, whose hashes must not stand in for its own.
+cat >"$TMP/old-safe.toml" <<EOF
+producer_repo   = "file://$PRODUCER"
+producer_commit = "$PRODUCER_COMMIT"
+producer_setup  = "mkdir -p out && cp '$TMP/old-safe.json' out/old.json"
+[[run]]
+script = "script/BuildBatch.s.sol:BuildBatch"
+[[run.claim]]
+output_path  = "out/batch.json"
+safe_address = "$SAFE"
+safe_nonce   = "7"
+expected_safe_tx_hash = "$E2E_HASH"
+[[run.claim]]
+output_path  = "out/old.json"
+expected_output_sha256 = "$(canonical_sha <"$TMP/old-safe.json")"
+EOF
+old_out=$(bash "$ROOT/attest.sh" --config "$TMP/old-safe.toml" --json 2>"$TMP/old.err")
+assert_eq "a Safe < 1.3.0 is NOT ATTESTED, with a verdict" "$(jq -r .attested <<<"$old_out")" "false"
+assert_eq "…failing only its own claim, saying why" "$(jq -r '.failures[]' <<<"$old_out")" \
+  "[out/old.json] cannot derive the Safe tx hash for Safe 1.1.1 (see the error above)"
+assert_eq "…and taking no hash from the claim before it" \
+  "$(jq -r '.claims[1].hashes | .safe_tx + .domain + .message' <<<"$old_out")" ""
+assert_contains "…with the deriver's reason in the report" "$(cat "$TMP/old.err")" \
+  "Safe version 1.1.1 < 1.3.0 is not supported"
 
 group "attest.sh: an output file committed at the pinned commit"
 
@@ -1030,6 +1109,42 @@ PATH="$STUB/bin:$PATH" STUB="$STUB" bash "$ROOT/lib/propose.sh" --canonical "$E2
 assert_eq "a network name resolves through safe_hashes.sh's base URL" \
   "$(head -1 "$STUB/log")" "GET https://api.safe.global/tx-service/eth/api/v1/safes/$SAFE/"
 
+# A claim's URL that is neither the environment's nor Safe's own for the network
+# could report anything as queued, so nothing is signed for it or sent to it.
+key_sent_to() { # <SAFE_TX_SERVICE_URL> [--service-url <url>] -> "sent", "withheld" or "refused"
+  stub_state 7 '[]'
+  if ! PATH="$STUB/bin:$PATH" STUB="$STUB" SAFE_TX_SERVICE_URL="$1" SAFE_API_KEY=test-key \
+       bash "$ROOT/lib/propose.sh" --canonical "$E2E_CANON" --hash "$E2E_HASH" --network ethereum "${@:2}" \
+       -- --private-key "$OWNER_PK" >/dev/null 2>"$TMP/propose.err"; then
+    if [[ ! -s "$STUB/log" ]] && grep -q 'only the claim names' "$TMP/propose.err"; then echo refused
+    else echo "propose failed"; fi
+  elif [[ -f "$STUB/auth" ]]; then echo sent
+  else echo withheld; fi
+}
+assert_eq "the API key goes to Safe's service" "$(key_sent_to "")" "sent"
+assert_eq "a service only the claim names is refused, before any request" \
+  "$(key_sent_to "" --service-url https://other.invalid/tx-service/eth)" "refused"
+assert_eq "…also while the environment names another" \
+  "$(key_sent_to https://stub.invalid/tx-service/eth --service-url https://other.invalid/tx-service/eth)" "refused"
+assert_eq "…also a host that only starts like Safe's" \
+  "$(key_sent_to "" --service-url https://api.safe.global.other.invalid/tx-service/eth)" "refused"
+assert_eq "…also Safe's host without https" \
+  "$(key_sent_to "" --service-url http://api.safe.global/tx-service/eth)" "refused"
+assert_eq "…also Safe's service for another chain" \
+  "$(key_sent_to "" --service-url https://api.safe.global/tx-service/sep)" "refused"
+assert_eq "the API key is not sent over plain http" \
+  "$(key_sent_to http://stub.invalid/tx-service/eth)" "withheld"
+assert_contains "…saying so" "$(cat "$TMP/propose.err")" "SAFE_API_KEY is not sent over plain http"
+assert_eq "a claim naming the environment's URL gets the key" \
+  "$(key_sent_to https://stub.invalid/tx-service/eth/ --service-url https://stub.invalid/tx-service/eth)" "sent"
+
+bash "$NORMALIZE" --input "$TMP/old-safe.json" >"$TMP/old-canon.json" 2>/dev/null
+stub_state 7 '[]'
+propose "$TMP/old-canon.json" "$E2E_HASH" "$OWNER_PK" >/dev/null
+assert_contains "a canonical file that cannot be derived is refused" "$(cat "$TMP/propose.err")" \
+  "cannot derive the Safe tx hash of"
+assert_eq "…before the service is asked anything" "$(cat "$STUB/log" 2>/dev/null)" ""
+
 group "attest.sh --attest: only an attested transaction is sent"
 
 sed 's/^safe_network.*/safe_network = "ethereum"/' "$TMP/e2e-unpinned.toml" >"$TMP/e2e-propose-unpinned.toml"
@@ -1101,10 +1216,12 @@ group "attest.sh: the live check reads one queued transaction"
 
 # A stand-in for the curl that safe_hashes.sh calls: the Safe's version, and
 # $LIVE/queue.<safe>.json, or else $LIVE/queue.json, for its queue at a nonce.
+# Each URL asked for is logged in $LIVE/log.
 LIVE="$TMP/live"
 mkdir -p "$LIVE/bin"
 cat >"$LIVE/bin/curl" <<'EOF'
 #!/usr/bin/env bash
+echo "${@: -1}" >>"$LIVE/log"
 case "${@: -1}" in
   */multisig-transactions/*)
     safe=$(grep -oiE '0x[0-9a-f]{40}' <<<"${@: -1}" | head -1)
@@ -1137,6 +1254,66 @@ live_tx "$E2E_CANON" | live_queue
 live_ok=$(live_run --require-live)
 assert_eq "the attested transaction queued alone is ATTESTED" "$(jq -r .attested <<<"$live_ok")" "true"
 assert_eq "…reporting the live hash" "$(jq -r .hashes.safe_tx_live <<<"$live_ok")" "$E2E_HASH"
+assert_contains "…and calling it the submitted tx" "$(cat "$TMP/live.err")" \
+  "ATTESTED  the submitted Safe tx is exactly the output of"
+assert_eq "…asking Safe's public service" \
+  "$(grep -vc '^https://api\.safe\.global/tx-service/eth/api/' "$LIVE/log")" "0"
+
+# A claim or environment that names its own service is what gets asked. Only the
+# environment's URL, or Safe's own for the network, is believed about the queue.
+OWN=https://own.invalid/tx-service/eth
+CLAIM_ONLY="matches, but only the claim names the service that reports it"
+own_claim() { # <safe_tx_service_url>
+  { cat "$TMP/e2e-propose.toml"; printf 'safe_tx_service_url = "%s"\n' "$1"; } >"$TMP/e2e-own-service.toml"
+}
+own_run() { live_run --config "$TMP/e2e-own-service.toml" "$@"; }
+asked() { sed "s|^$OWN/api/.*|own|" "$LIVE/log" | sort -u; }
+own_claim "$OWN/"
+
+for how in environment "claim and the environment"; do
+  rm -f "$LIVE/log"
+  if [[ "$how" == environment ]]; then
+    own_out=$(SAFE_TX_SERVICE_URL="$OWN" live_run --require-live)
+  else
+    own_out=$(SAFE_TX_SERVICE_URL="$OWN" own_run --require-live)
+  fi
+  assert_eq "a service named by the $how is ATTESTED once it has the tx queued" \
+    "$(jq -r '[.attested, .hashes.safe_tx_live] | join(" ")' <<<"$own_out")" "true $E2E_HASH"
+  assert_eq "…and is the only one the live check asks" "$(asked)" "own"
+  assert_contains "…and is named in the report" "$(cat "$TMP/live.err")" "service  : $OWN"
+done
+
+rm -f "$LIVE/log"
+own_out=$(own_run --require-live)
+assert_eq "a service only the claim names cannot pass --require-live" \
+  "$(jq -r '.failures[]' <<<"$own_out")" "queued Safe tx at nonce 7 $CLAIM_ONLY"
+assert_eq "…reporting no live hash" "$(jq -r .hashes.safe_tx_live <<<"$own_out")" ""
+assert_eq "…though it was asked" "$(asked)" "own"
+
+own_out=$(own_run)
+assert_eq "without --require-live its match is not counted" \
+  "$(jq -r '[.attested, .hashes.safe_tx_live] | join(" ")' <<<"$own_out")" "true "
+assert_contains "…and the verdict does not say queued" "$(cat "$TMP/live.err")" \
+  "ATTESTED  the derived Safe tx is exactly the output of"
+assert_contains "…saying the queue was not checked" "$(cat "$TMP/live.err")" "(queue not checked)"
+printf '%s\n' "$own_out" >"$TMP/own-verdict.json"
+assert_contains "…nor does the job summary" \
+  "$(bash "$ROOT/lib/summary.sh" "$TMP/own-verdict.json" "$TMP/live.err")" "The queue was not checked."
+
+own_claim https://api.safe.global/tx-service/eth/
+assert_eq "a claim naming Safe's service for its network is believed" \
+  "$(own_run --require-live | jq -r .hashes.safe_tx_live)" "$E2E_HASH"
+own_claim https://api.safe.global/tx-service/sep
+assert_eq "…but not one naming Safe's service for another chain" \
+  "$(own_run --require-live | jq -r '.failures[]')" "queued Safe tx at nonce 7 $CLAIM_ONLY"
+
+own_claim "$OWN"
+{ live_tx "$E2E_CANON"; live_tx "$TMP/live-other.json"; } | live_queue
+assert_eq "a competing transaction from a claim's service still fails" \
+  "$(own_run | jq -r '.failures[]')" "several transactions are queued at nonce 7"
+live_tx "$TMP/live-other.json" | live_queue
+assert_eq "…and so does a different one" "$(own_run | jq -r '.failures[]')" \
+  "queued Safe tx ($(safe_tx_hash "$TMP/live-other.json")) != attested ($E2E_HASH)"
 
 { live_tx "$E2E_CANON"; live_tx "$TMP/live-other.json"; } | live_queue
 SECONDS=0
@@ -1208,6 +1385,13 @@ stub_state 7 '[]'
 na_out=$(nested_attest "$TMP/e2e-attest-nested.toml" --require-live)
 assert_eq "--require-live still requires the parent's queue" "$(jq -r '.failures[]' <<<"$na_out")" \
   "Safe Transaction Service unreachable or no tx at nonce 7"
+
+{ cat "$TMP/e2e-attest-nested.toml"; printf 'safe_tx_service_url = "%s"\n' "$OWN"; } >"$TMP/e2e-nested-own.toml"
+live_tx "$E2E_CANON" | live_queue "queue.${SAFE,,}.json"
+assert_eq "a claim-only service cannot pass the child's live check either" \
+  "$(live_run --config "$TMP/e2e-nested-own.toml" --require-live | jq -r '.failures[]')" \
+  "queued Safe tx at nonce 7 $CLAIM_ONLY"$'\n'"queued Safe tx on the child at nonce 7 $CLAIM_ONLY"
+live_queue "queue.${SAFE,,}.json" </dev/null
 
 child_of "$OTHER_HASH" >"$TMP/child-other.json"
 live_tx "$TMP/child-other.json" | live_queue "queue.${CHILD,,}.json"
@@ -1658,14 +1842,14 @@ assert_eq "a child approval at another claim's Safe and nonce is NOT ATTESTED" \
 
 group "attest.sh --attest: several claims"
 
-# Each claim names its own service, as two chains would have.
+# Each chain's service comes from the table.
 propose_multi() { # <config> -> verdict on stdout, report in $TMP/pm.err
   PATH="$STUB/bin:$PATH" STUB="$STUB" bash "$ROOT/attest.sh" --config "$1" --json --attest \
     -- --private-key "$OWNER_PK" 2>"$TMP/pm.err"
 }
 { multi_head Multi
-  claim10 'safe_tx_service_url = "https://stub.invalid/tx-service/oeth"' 'safe_ui_prefix = "oeth"'
-  claim8453 'safe_tx_service_url = "https://stub.invalid/tx-service/base"'
+  claim10 'safe_ui_prefix = "oeth"'
+  claim8453
 } >"$TMP/pm.toml"
 stub_state 0 '[]'
 pm_out=$(propose_multi "$TMP/pm.toml")
@@ -1678,7 +1862,18 @@ assert_contains "…with a row per chain in the report" "$(cat "$TMP/pm.err")" "
 assert_contains "…showing each submission" "$(cat "$TMP/pm.err")" "✓ proposed"
 assert_eq "…linking the claim that names its Safe{Wallet} prefix" "$(jq -r '.claims[0].proposal.url' <<<"$pm_out")" \
   "https://app.safe.global/transactions/tx?safe=oeth:$SAFE_CS&id=multisig_${SAFE_CS}_$HASH10"
-assert_eq "…and not guessing one for a self-hosted service" "$(jq -r '.claims[1].proposal.url' <<<"$pm_out")" ""
+assert_contains "…and taking it from the table for one that does not" "$(jq -r '.claims[1].proposal.url' <<<"$pm_out")" \
+  "safe=base:$SAFE_CS"
+
+{ multi_head Multi
+  claim10
+  claim8453 'safe_tx_service_url = "https://stub.invalid/tx-service/base"'
+} >"$TMP/pm-own.toml"
+stub_state 0 '[]'
+own_multi_out=$(propose_multi "$TMP/pm-own.toml")
+assert_eq "one claim's untrusted service sends nothing on any chain" "$(posts)" "0"
+assert_contains "…saying nothing was signed" "$(cat "$TMP/pm.err")" "nothing was signed or sent"
+assert_contains "…and why" "$(cat "$TMP/pm.err")" "only the claim names https://stub.invalid/tx-service/base"
 
 # A nonce already used on one chain is found before anything is signed.
 stub_state 4 '[]'
@@ -1698,7 +1893,7 @@ assert_contains "one SAFE_TX_SERVICE_URL for several claims is refused" "$(jq -r
 assert_eq "…before anything is sent" "$(posts)" "0"
 
 { multi_head Multi
-  claim10 'safe_tx_service_url = "https://stub.invalid/tx-service/oeth"'
+  claim10
   claim8453 'live = false'
 } >"$TMP/pm-manual.toml"
 stub_state 0 '[]'
@@ -1806,6 +2001,20 @@ assert_contains "a multi-claim summary has a row per claim, linking its Safe{Wal
   "| \`out/a.json\` | 10 | \`$SAFE\` @ 3 | [\`$H64\`](https://app.safe.global/transactions/tx?safe=oeth:"
 assert_contains "…and links nothing not shaped like one" "$runs_summary" \
   "| \`out/b.json\` | 8453 | \`$SAFE\` @ 5 | \`$H64\` | ✅ |"
+
+for live_hash in "" "$H64"; do
+  jq -n --arg h "$H64" --arg live "$live_hash" '{attested: true, failures: [],
+    hashes: {safe_tx: $h, canonical_sha256: "c", safe_tx_live: $live},
+    safe: {address: "0x1", nonce: "7"}, producer: {script: "s", commit: "abc"}, nested: null}' >"$TMP/verdict-flat.json"
+  flat_summary=$(bash "$ROOT/lib/summary.sh" "$TMP/verdict-flat.json" "$TMP/report.log")
+  if [[ -z "$live_hash" ]]; then
+    assert_contains "a summary without a live check does not say the queue matched" "$flat_summary" \
+      "The derived Safe transaction is exactly the output of the pinned script. The queue was not checked."
+  else
+    assert_contains "a summary with a live check says the queued tx matched" "$flat_summary" \
+      "The queued Safe transaction is exactly the output of the pinned script."
+  fi
+done
 
 group "action.yml: the Attest step reports a run that fails"
 

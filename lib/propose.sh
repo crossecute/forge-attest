@@ -14,9 +14,12 @@
 #         With --preflight it stops before signing, and PROPOSE_ACTION is what a
 #         full run would do. Nothing is sent.
 #
-# Env:    SAFE_API_KEY         sent as a Bearer token when set
+# Env:    SAFE_API_KEY         sent as a Bearer token, only over https
 #         SAFE_TX_SERVICE_URL  service base without `/api`, used when
 #                              --service-url is not given (self-hosted, tests)
+#
+# --service-url carries a claim's URL, and is refused unless it is Safe's service
+# for --network or SAFE_TX_SERVICE_URL.
 #
 # Keys never pass through this script: signing is `cast wallet sign` with the
 # caller's wallet flags. The typed data is built from the canonical form and the
@@ -31,7 +34,7 @@ source "$SCRIPT_DIR/common.sh"
 exec 3>&1 1>&2
 
 canonical="" hash="" network="" origin="forge-attest"
-service_url="${SAFE_TX_SERVICE_URL:-}" preflight=0
+service_url="" preflight=0
 WALLET=()
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -65,14 +68,13 @@ nonce=$(get .nonce)
 [[ "$nonce" =~ ^[0-9]{1,18}$ ]] || die "propose.sh: nonce $nonce is not a decimal of at most 18 digits"
 
 # The canonical file must still be the one that was attested.
-eval "$(bash "$SCRIPT_DIR/derive.sh" "$canonical")"
+derive_hashes "$canonical" || die "propose.sh: cannot derive the Safe tx hash of $canonical"
 [[ "$(lc "$SAFE_TX_HASH")" == "$hash" ]] \
   || die "canonical form hashes to $(lc "$SAFE_TX_HASH"), not the attested $hash"
 
 # --- service URL --------------------------------------------------------------
-if [[ -n "$service_url" ]]; then
-  base="${service_url%/}"
-else
+base=$(service_override "$service_url")
+if [[ -z "$base" ]]; then
   base=$(network_service "$network")
   [[ -n "$base" ]] || die "unknown network '$network': not in lib/safe_hashes.sh"
   net_chain=$(network_lookup CHAIN_IDS "$network")
@@ -81,11 +83,17 @@ else
 fi
 api="$base/api"
 
+# The live check would not count what this service reports, so stop before signing.
+service_trusted "$base" "$network" \
+  || die "only the claim names $(printf '%s' "$base" | printable): set SAFE_TX_SERVICE_URL to it to trust it"
+api_key=""
+[[ "$base" == https://* ]] && api_key="${SAFE_API_KEY:-}"
+
 # api <METHOD> <path> [body file] -> response body in $TMP/resp, status on stdout
 api() {
   local args=(-sS --max-time 30 -o "$TMP/resp" -w '%{http_code}' -X "$1"
               -H 'accept: application/json')
-  [[ -n "${SAFE_API_KEY:-}" ]] && args+=(-H "Authorization: Bearer $SAFE_API_KEY")
+  [[ -n "$api_key" ]] && args+=(-H "Authorization: Bearer $api_key")
   [[ -n "${3:-}" ]] && args+=(-H 'content-type: application/json' --data-binary "@$3")
   curl "${args[@]}" "$api$2" || true
 }
@@ -101,8 +109,12 @@ shaped() { # <regex> <what> <value>
   [[ "$3" =~ $1 ]] || die "Safe Transaction Service returned a malformed $2"
 }
 
-[[ -n "${SAFE_API_KEY:-}" ]] || warn "SAFE_API_KEY is not set: the service may reject or rate-limit requests"
 printf '    service  : %s\n' "$base"
+if [[ -z "${SAFE_API_KEY:-}" ]]; then
+  warn "SAFE_API_KEY is not set: the service may reject or rate-limit requests"
+elif [[ -z "$api_key" ]]; then
+  warn "SAFE_API_KEY is not sent over plain http"
+fi
 
 # --- signer and Safe state ----------------------------------------------------
 sender=$(cast to-check-sum-address "$(cast wallet address "${WALLET[@]}")")

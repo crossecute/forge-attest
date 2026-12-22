@@ -62,8 +62,7 @@ while [[ $# -gt 0 ]]; do
     --keep) KEEP=1; shift ;;
     --attest) SUBMIT=1; shift ;;
     --) shift; WALLET=("$@"); break ;;
-    -h|--help)
-      grep -E '^#' "$0" | sed -E 's/^#\??//' | sed -E 's/^ //'; exit 0 ;;
+    -h|--help) usage "$0"; exit 0 ;;
     *) die "unknown argument: $1 (try --help)" ;;
   esac
 done
@@ -90,7 +89,12 @@ forge_bin=$(type -P forge) || die "forge must be an executable on PATH"
 [[ "$forge_bin" == /* ]] || forge_bin="$PWD/$forge_bin"
 
 WORK="$(mktemp -d)"
-cleanup() { [[ "$KEEP" == 1 ]] && { warn "kept workdir: $WORK"; return; }; rm -rf "$WORK"; }
+# The Solidity cross-check can only reach files under ./out, and runs sharing one
+# checkout would read each other's there, so each run gets its own directory.
+mkdir -p "$SCRIPT_DIR/out"
+OUT_DIR="$(mktemp -d "$SCRIPT_DIR/out/run.XXXXXX")"
+OUT_REL="out/${OUT_DIR##*/}"
+cleanup() { [[ "$KEEP" == 1 ]] && { warn "kept workdir: $WORK and $OUT_DIR"; return; }; rm -rf "$WORK" "$OUT_DIR"; }
 trap cleanup EXIT
 
 # --- load config --------------------------------------------------------------
@@ -135,7 +139,22 @@ record_fail() { # <message> [claim index]
 }
 claim_failed() { [[ -s "$WORK/fail.$1" ]]; }
 
-# live_safe_tx_hash <network> <address> <nonce> <log>
+# safe_hashes.sh has no option for the service and is vendored unmodified, so
+# this stands in for curl there. A URL outside the public service it was written
+# for is refused, so no request can reach a service other than the one named.
+service_curl() {
+  local arg args=()
+  for arg in "$@"; do
+    case "$arg" in
+      "$FORGE_ATTEST_PUBLIC_BASE"/*) args+=("$FORGE_ATTEST_SERVICE_BASE/${arg#"$FORGE_ATTEST_PUBLIC_BASE"/}") ;;
+      http://*|https://*) return 1 ;;
+      *) args+=("$arg") ;;
+    esac
+  done
+  command curl "${args[@]}"
+}
+
+# live_safe_tx_hash <network> <address> <nonce> <log> [service base]
 # Prints the hash safe_hashes.sh computes for the transaction queued at <nonce>,
 # and leaves its sanitised output in <log>. Returns 2 when several transactions
 # are queued there, 1 when no single hash could be read.
@@ -143,7 +162,15 @@ live_safe_tx_hash() {
   local hashes
   # With several transactions at one nonce the tool prompts for an index and, on
   # a closed stdin, re-prompts forever. head bounds that output and ends it.
-  { timeout 60 bash "$SCRIPT_DIR/lib/safe_hashes.sh" --network "$1" --address "$2" --nonce "$3"
+  { (
+      if [[ -n "${5:-}" ]]; then
+        export FORGE_ATTEST_PUBLIC_BASE FORGE_ATTEST_SERVICE_BASE="$5"
+        FORGE_ATTEST_PUBLIC_BASE=$(network_service "$1")
+        curl() { service_curl "$@"; }
+        export -f curl service_curl
+      fi
+      exec timeout 60 bash "$SCRIPT_DIR/lib/safe_hashes.sh" --network "$1" --address "$2" --nonce "$3"
+    )
     echo "forge-attest: exit $?"; } </dev/null 2>&1 | head -c 1048576 | printable >"$4" || true
   grep -q 'Several transactions with identical nonce' "$4" && return 2
   tail -1 "$4" | grep -qx 'forge-attest: exit 0' || return 1
@@ -570,7 +597,8 @@ attest_claim() { # <claim index>
 
   # --- 5a. derive the Safe tx hash via cast -----------------------------------
   step "Deriving Safe tx hash (cast)"
-  eval "$(bash "$SCRIPT_DIR/lib/derive.sh" "$canonical")"   # sets DOMAIN_HASH / MESSAGE_HASH / SAFE_TX_HASH
+  derive_hashes "$canonical" \
+    || { record_fail "cannot derive the Safe tx hash for Safe $(jq -r .safeVersion "$canonical") (see the error above)" "$i"; return; }
   cast_hash=$(lc "$SAFE_TX_HASH")
   R_HASH[i]="$cast_hash" R_DOMAIN[i]="$DOMAIN_HASH" R_MESSAGE[i]="$MESSAGE_HASH"
   printf '    domain   : %s\n' "$DOMAIN_HASH"
@@ -585,13 +613,13 @@ attest_claim() { # <claim index>
   # --- 5b. cross-check the Safe tx hash via Solidity (forge test) -------------
   # The Solidity side re-reads the *producer's* JSON, not the canonical form, so it
   # redoes the batch folding independently, so a bug in normalize.sh cannot hide.
-  # Claims run one at a time, so the fixed out/ paths are not shared.
+  # Claims run one at a time, so they can share the run's directory.
   step "Cross-checking Safe tx hash (Solidity)"
-  mkdir -p "$SCRIPT_DIR/out"
-  cp "$out_json" "$SCRIPT_DIR/out/producer-tx.json"
-  cp "$canonical" "$SCRIPT_DIR/out/canonical-safe-tx.json"
-  rm -f "$SCRIPT_DIR/out/solidity-safe-tx-hash.txt" "$SCRIPT_DIR/out/solidity-child-safe-tx-hash.txt"
-  if ATTEST_JSON="out/producer-tx.json" \
+  cp "$out_json" "$OUT_DIR/producer-tx.json"
+  cp "$canonical" "$OUT_DIR/canonical-safe-tx.json"
+  rm -f "$OUT_DIR/solidity-safe-tx-hash.txt" "$OUT_DIR/solidity-child-safe-tx-hash.txt"
+  if ATTEST_OUT="$OUT_REL" \
+     ATTEST_JSON="$OUT_REL/producer-tx.json" \
      ATTEST_INPUT_FORMAT="$input_format" \
      ATTEST_INPUT_PROFILE="$input_profile" \
      ATTEST_EXPECTED_SAFE_TX_HASH="${expected_hash:-$cast_hash}" \
@@ -610,7 +638,7 @@ attest_claim() { # <claim index>
      ATTEST_CHILD_NONCE="$child_nonce" \
      ATTEST_CHILD_APPROVAL="$child_approval" \
        "$forge_bin" test --root "$SCRIPT_DIR" --match-contract AttestTest -q >"$WORK/forge-test.log" 2>&1; then
-    sol_hash=$(lc "$(cat "$SCRIPT_DIR/out/solidity-safe-tx-hash.txt" 2>/dev/null || echo '')")
+    sol_hash=$(lc "$(cat "$OUT_DIR/solidity-safe-tx-hash.txt" 2>/dev/null || echo '')")
     printf '    safeTx   : %s\n' "${sol_hash:-<unavailable>}"
     # forge test exits 0 when no test matches (FOUNDRY_NO_MATCH_TEST set in the
     # environment, say), so only the written hash shows the check ran.
@@ -646,7 +674,8 @@ attest_claim() { # <claim index>
       --approval "${child_approval:-plain}" ${child_approval:+--parent-canonical "$canonical"} >"$WORK/child.$i.json" \
       || die "could not construct the nested approval"
 
-    eval "$(bash "$SCRIPT_DIR/lib/derive.sh" "$WORK/child.$i.json")"
+    derive_hashes "$WORK/child.$i.json" \
+      || { record_fail "cannot derive the nested approval hash (see the error above)" "$i"; return; }
     child_hash=$(lc "$SAFE_TX_HASH")
 
     printf '    child    : %s nonce %s\n' "$child_safe" "$child_nonce"
@@ -654,7 +683,7 @@ attest_claim() { # <claim index>
     printf '    approves : %s\n' "$cast_hash"
     printf '    signs    : %s\n' "$child_hash"
 
-    sol_child=$(lc "$(cat "$SCRIPT_DIR/out/solidity-child-safe-tx-hash.txt" 2>/dev/null || echo '')")
+    sol_child=$(lc "$(cat "$OUT_DIR/solidity-child-safe-tx-hash.txt" 2>/dev/null || echo '')")
     if [[ -z "$sol_child" ]]; then
       record_fail "Solidity did not produce a nested approval hash" "$i"
     elif [[ "$sol_child" != "$child_hash" ]]; then
@@ -712,7 +741,7 @@ fi
 for (( i = 0; i < n_claims; i++ )); do
   [[ -n "${R_HASH[i]}" ]] || continue
   prefix=$(cfg "$i" safe_ui_prefix)
-  if [[ -z "$prefix" && -z "$(cfg "$i" safe_tx_service_url)" && -z "${SAFE_TX_SERVICE_URL:-}" ]]; then
+  if [[ -z "$prefix" && -z "$(service_override "$(cfg "$i" safe_tx_service_url)")" ]]; then
     svc=$(network_service "$(cfg "$i" safe_network)")
     [[ "$svc" == */tx-service/* ]] && prefix="${svc##*/}"
   fi
@@ -792,7 +821,7 @@ if [[ "$SUBMIT" == 1 ]]; then
     done
     if [[ -n "${SAFE_TX_SERVICE_URL:-}" ]] && (( ${#eligible[@]} > 1 )); then
       refused=1
-      record_fail "SAFE_TX_SERVICE_URL names one service for every claim; set safe_tx_service_url per claim"
+      record_fail "SAFE_TX_SERVICE_URL names one service for every claim; unset it for several claims"
     fi
   fi
 
@@ -884,14 +913,18 @@ fi
 # --- 9. live integrity: compare against the Safe Transaction Service ----------
 # live_check <claim> <network> <safe> <nonce> <expected hash> <required> <where>
 # Compares what is queued at <nonce> with <expected hash>. A competing or
-# different transaction always fails; one that cannot be read fails only when
+# different transaction always fails. One that cannot be read, or that matches
+# on a service only the claim names, is not a check: it fails only when
 # <required>. <where> is "" for the claim's Safe and " on the child" for the
 # approval. Sets LIVE_HASH and, for the status table, LIVE_STATE.
 live_check() {
   local i="$1" net="$2" safe="$3" nonce="$4" want="$5" required="$6" where="$7" rc=0 msg
-  local log="$WORK/safe_hashes.$i${where:+.child}.out"
+  local log="$WORK/safe_hashes.$i${where:+.child}.out" svc
+  # The service --attest submits to; the child is on the parent's chain.
+  svc=$(service_override "$(cfg "$i" safe_tx_service_url)")
+  [[ -z "$svc" ]] || printf '    service  : %s\n' "$svc" | printable
   LIVE_HASH="" LIVE_STATE=""
-  LIVE_HASH=$(live_safe_tx_hash "$net" "$safe" "$nonce" "$log") || rc=$?
+  LIVE_HASH=$(live_safe_tx_hash "$net" "$safe" "$nonce" "$log" "$svc") || rc=$?
   if [[ "$rc" == 2 ]]; then
     # A competing transaction is evidence, not an outage: owners shown the queue
     # could sign the other one. --attest refuses the same state.
@@ -908,12 +941,22 @@ live_check() {
     LIVE_STATE="${ST_STATE[i]:-} · not in queue"
   else
     printf '    safeTx   : %s\n' "$LIVE_HASH"
-    if [[ "$LIVE_HASH" == "$want" ]]; then
+    if [[ "$LIVE_HASH" != "$want" ]]; then
+      record_fail "queued Safe tx$where ($LIVE_HASH) != attested ($want)" "$i"
+      LIVE_STATE="✗ queued ≠ attested"
+    elif service_trusted "$svc" "$net"; then
       ok "queued Safe tx$where matches the attested hash"
       LIVE_STATE="${ST_STATE[i]:-} · queued"
     else
-      record_fail "queued Safe tx$where ($LIVE_HASH) != attested ($want)" "$i"
-      LIVE_STATE="✗ queued ≠ attested"
+      # An empty hash is what every report reads as "queue not checked".
+      LIVE_HASH=""
+      msg="queued Safe tx$where at nonce $nonce matches, but only the claim names the service that reports it"
+      if [[ "$required" == 1 ]]; then
+        record_fail "$msg" "$i"
+      else
+        warn "$msg: not counted (set SAFE_TX_SERVICE_URL to it to trust it)"
+      fi
+      LIVE_STATE="${ST_STATE[i]:-} · queue not checked"
     fi
   fi
 }
@@ -1083,8 +1126,11 @@ jq -n \
 echo
 if [[ ${#FAILURES[@]} -eq 0 ]]; then
   if [[ "$layout" == flat ]]; then
-    printf '%s%s ATTESTED %s the submitted Safe tx is exactly the output of %s@%s\n' \
-      "$C_BOLD" "$C_GREEN" "$C_RESET" "$(run_cfg 0 script)" "${producer_commit:0:12}"
+    # Only a queued hash that was read and matched says anything about the queue.
+    subject="the submitted Safe tx" unchecked=""
+    [[ -n "${R_LIVE[0]}" ]] || { subject="the derived Safe tx" unchecked=" (queue not checked)"; }
+    printf '%s%s ATTESTED %s %s is exactly the output of %s@%s%s\n' \
+      "$C_BOLD" "$C_GREEN" "$C_RESET" "$subject" "$(run_cfg 0 script)" "${producer_commit:0:12}" "$unchecked"
   else
     printf '%s%s ATTESTED %s all %d Safe txs are exactly the outputs of %s@%s\n' \
       "$C_BOLD" "$C_GREEN" "$C_RESET" "$n_claims" "$producer_repo" "${producer_commit:0:12}"

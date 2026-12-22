@@ -48,7 +48,10 @@ re-derived later. With them, each simulated transaction must also be the one the
 sender actually sent at that nonce (see [Deploying from an EOA
 first](#deploying-from-an-eoa-first)).
 
-If all active checks pass, the submitted Safe tx is provably the script's output. If
+If all active checks pass, the Safe tx is provably the script's output. The verdict
+calls it the submitted or queued transaction only when the live check read it from a
+[trusted service's](#which-service-is-believed) queue, and otherwise says the queue
+was not checked. If
 anything was changed (the script, the JSON, or the queued tx) at least one hash
 diverges. The run then prints **`NOT ATTESTED`** and exits non-zero. It does the
 same when no `expected_*` hash is pinned, since nothing then ties the output to one
@@ -61,7 +64,7 @@ anyone reviewed.
 ./attest.sh --config my.toml      # a different claim
 ./attest.sh --require-live        # fail (don't skip) if the live check can't run
 ./attest.sh --json                # machine-readable verdict on stdout
-./attest.sh --keep                # keep the temp clone for inspection
+./attest.sh --keep                # keep the temp clone and out/run.*/ for inspection
 ./attest.sh --attest -- --ledger  # also sign off and submit it (see below)
 ```
 
@@ -69,6 +72,23 @@ Requirements: `git`, `foundry` (`forge` + `cast`), `jq`, `sha256sum`, `bash`, an
 `curl` for `--attest`.
 
 Exit code is the verdict: `0` attested, `1` not.
+
+### Which service is believed
+
+The live check asks Safe's Transaction Service for `safe_network`. A claim can name
+another with `safe_tx_service_url`, and the environment can with
+`SAFE_TX_SERVICE_URL`, which applies to any claim that names none. A claim's URL is
+trusted only if it is Safe's own URL for that network or equals
+`SAFE_TX_SERVICE_URL` (a trailing slash is ignored). On any other service:
+
+- a matching transaction counts as the live check not done: the verdict does not
+  call it queued, `safe_tx_live` is `""`, and `--require-live` fails;
+- a different or competing transaction still fails the claim;
+- `--attest` refuses before anything is signed.
+
+A claim for a self-hosted service therefore needs `SAFE_TX_SERVICE_URL` set to the
+same URL, in the shell or the CI step. It holds one URL, so a config with claims on
+several self-hosted services cannot pass `--require-live` or use `--attest`.
 
 ### Machine-readable output
 
@@ -101,7 +121,7 @@ caller gets both without scraping colours:
 ```
 
 A hash that was skipped rather than computed is `""`. An empty `safe_tx_live` means
-the live check did not run, not that it passed. `nested` is `null` unless
+the live check did not run or its service is not trusted, not that it passed. `nested` is `null` unless
 the claim names a child Safe, and is then `{ "safe", "nonce", "approval", "safe_tx" }`.
 `proposal` is `null` unless `--attest` signed and
 submitted the transaction, and is then `{ "action", "sender", "url" }`, where `url`
@@ -169,11 +189,13 @@ never sees the key. In order, it:
 The first owner to run it proposes and each later owner confirms, with the same
 command. The claim must set `safe_network`, `safe_address` and `safe_nonce`, since
 the live check needs all three. The service is chosen from `safe_network` using
-the same table as the live check, and must agree with the transaction's chain id. `SAFE_API_KEY` (from
-Safe's developer dashboard) is sent as a Bearer token when set.
-`SAFE_TX_SERVICE_URL` overrides the service base URL, for a self-hosted service.
-A claim can set `safe_tx_service_url` instead, which a config with several claims
-must do, since one URL cannot serve several chains.
+the same table as the live check, and must agree with the transaction's chain id.
+The service must be a [trusted one](#which-service-is-believed); `safe_network`
+must name a network in the table either way. `SAFE_API_KEY` (from Safe's developer
+dashboard) is sent as a Bearer token when set, only over https.
+`SAFE_TX_SERVICE_URL` overrides the service base URL, for a self-hosted service,
+and `--attest` refuses it for a config with several claims, since one URL cannot
+serve several chains.
 
 With several claims, steps 2 and 3 run for every claim before anything is signed,
 so a refusal on one chain sends nothing on any. Each claim is then signed and
@@ -1061,13 +1083,15 @@ To report a vulnerability, see [SECURITY.md](SECURITY.md).
   that reverted, fails the run.
 
 **Trusts, and why that is safe**
-- The Safe Transaction Service (check #5) is queried over the network, but a
-  compromised or impersonated service can only cause a false *negative*. The
+- The Safe Transaction Service (check #5) is queried over the network. The
   comparison is against a hash this tool derived offline from the script's own
-  output. Producing a false *positive* means returning exactly that hash, which
-  requires already knowing the honest answer and gains an attacker nothing. Treat
-  an unreachable service as an unknown, not as a pass. That is what
-  `--require-live` is for.
+  output, so no service can change what that hash is. A service can report it as
+  queued when it is not, since the hash follows from public inputs, so a match
+  counts only from a [trusted service](#which-service-is-believed): Safe's, or the
+  one the environment names. Whoever controls the environment or that service is
+  trusted for the live result, and so for nothing else. Treat an unreachable or
+  untrusted service as an unknown, not as a pass. That is what `--require-live` is
+  for.
 - Under `--attest`, the same service also reports the Safe's owners, nonce and
   queue, which decide whether to propose, confirm or refuse. A lying service can
   make the run refuse, or send a signature over the attested hash to a service
@@ -1092,8 +1116,9 @@ To report a vulnerability, see [SECURITY.md](SECURITY.md).
   that the transaction does what you want. Review the script.
 - A malicious producer commit that you then pin. You are attesting to a specific
   commit, so pin one you have reviewed.
-- Safe contract versions `< 1.3.0` in the offline deriver (checks #3/#4). The live
-  check (#5) still handles them via `safe-tx-hashes-util`.
+- Safe contract versions `< 1.3.0`. The offline derivation (check #3) refuses their
+  domain, so the claim is `NOT ATTESTED` and no live check runs for it.
+  [`lib/safe_hashes.sh`](lib/safe_hashes.sh), run by hand, computes their hashes.
 - Batch entries expressed as `contractMethod` plus inputs with no encoded calldata,
   except the explicit `static-v1` profile described above.
   These are refused rather than guessed at.

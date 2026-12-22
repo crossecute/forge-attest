@@ -12,8 +12,11 @@
 The rest of this repository is MIT. The MIT grant does **not** extend to this
 file: it is redistributed verbatim under AGPL-3.0-only with its author and
 `@license` header intact, and `attest.sh` invokes it as a separate process
-rather than incorporating it. Keep the header and this record intact when
-updating it.
+rather than incorporating it. The file has no option for the Transaction Service
+URL, so when a claim or `SAFE_TX_SERVICE_URL` names one, `attest.sh` redirects
+the script's `curl` calls there with an exported shell function, and refuses a
+URL outside the public service it expects. Keep the header and this record intact
+when updating it.
 
 This is the canonical "Don't trust, verify!" Safe transaction hash calculator. We
 vendor it (rather than `curl | bash`) so the exact bytes are pinned and auditable,
