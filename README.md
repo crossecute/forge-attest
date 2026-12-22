@@ -39,7 +39,8 @@ script it runs, and the exact outputs that commit must produce. Given one,
 Before those, the run itself is checked. File-based claims must be written during
 this run, not copied from committed output. Captured requests and Zeus traces
 must come from this run's transport or traces. Every other file
-it writes must be claimed or listed as `unclaimed`. A run that simulates
+it writes must be claimed or listed as `unclaimed`, apart from forge's own build
+files and run records. A run that simulates
 transactions from an EOA (a deploy under `vm.startBroadcast`) is refused unless it
 pins the fork block and the senders. Without those pins the deployed address
 follows the deployer's live nonce, so Safe calldata that embeds it cannot be
@@ -721,7 +722,7 @@ child_safe    = "0x<the child Safe>"
 child_nonce   = "7"
 child_approval = "plain"   # or "preimage-suffix", below
 child_network = ""     # set to also check what is queued on the child itself
-expected_child_safe_tx_hash = ""
+expected_child_safe_tx_hash = ""   # a config error without child_safe
 ```
 
 There is no artifact for the approval and no producer script writes one. Given the
@@ -955,7 +956,8 @@ Ledger deployer is pinned by its address and the device stays unplugged. The
 script must take the sender from `--sender` (a bare `vm.startBroadcast()`) or name
 it (`vm.startBroadcast(0x…)`); one that reads a private key from the environment
 cannot be re-run here. With several senders, the script must name each, since
-forge takes one `--sender`.
+forge takes one `--sender`. A run without `rpc_env` that calls `vm.broadcast` or
+`vm.startBroadcast` fails, since forge records no transaction to check.
 
 Pinning fixes what the script produced. It does not prove the deploy landed where
 the script predicted: if the deployer sends anything else first, every address

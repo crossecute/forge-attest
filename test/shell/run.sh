@@ -865,6 +865,10 @@ assert_contains "an unknown child_approval is refused" "$(claim_err "$TMP/e2e-ba
 { cat "$TMP/e2e.toml"; echo 'child_approval = "preimage-suffix"'; } >"$TMP/e2e-nochild.toml"
 assert_contains "child_approval without a child_safe is refused" "$(claim_err "$TMP/e2e-nochild.toml")" \
   "needs child_safe"
+# Without child_safe the child pin is compared with nothing, so it cannot anchor.
+{ cat "$TMP/e2e-unpinned.toml"; printf 'expected_child_safe_tx_hash = "0x%064d"\n' 1; } >"$TMP/e2e-childpin.toml"
+assert_contains "a child pin without a child_safe is refused" "$(claim_err "$TMP/e2e-childpin.toml")" \
+  "expected_child_safe_tx_hash needs child_safe"
 
 # ------------------------------------------------------------ propose.sh
 
@@ -1254,6 +1258,11 @@ cat >>"$MULTI/foundry.toml" <<'EOF'
 out = "profile-build"
 cache_path = "profile-cache"
 test = "producer-tests"
+
+# forge's default out directory, which the outputs are written into too.
+[profile.stock]
+out = "out"
+fs_permissions = [{ access = "read-write", path = "./out" }, { access = "read-write", path = "./broadcast" }]
 EOF
 cat >"$MULTI/script/Multi.s.sol" <<'EOF'
 // SPDX-License-Identifier: MIT
@@ -1271,6 +1280,8 @@ interface Vm {
     function toString(address value) external pure returns (string memory);
     function projectRoot() external view returns (string memory);
     function writeFile(string calldata path, string calldata data) external;
+    function chainId(uint256 id) external;
+    function createDir(string calldata path, bool recursive) external;
 }
 
 contract Impl {}
@@ -1317,6 +1328,32 @@ contract PerChain is Base {
 
 contract Twin is Base {
     function run() external { write("a"); write("b"); }
+}
+
+contract Stray is Base {
+    function run() external {
+        write(string.concat("tx-", vm.toString(block.chainid)));
+        if (vm.envOr("STRAY", false)) write("stray");
+        string memory lock = vm.envOr("LOCK", string("unset"));
+        if (keccak256(bytes(lock)) != keccak256("unset")) {
+            string memory dir = string.concat(vm.projectRoot(), "/broadcast/Multi.s.sol/10/dry-run");
+            vm.createDir(dir, true);
+            vm.writeFile(string.concat(dir, "/run-latest.recovery.lock"), lock);
+        }
+    }
+}
+
+// Writes chain 10's transaction without an RPC.
+contract Offline is Base {
+    function run() external {
+        if (vm.envOr("DEPLOY", false)) {
+            vm.startBroadcast();
+            new Impl();
+            vm.stopBroadcast();
+        }
+        vm.chainId(10);
+        write("tx-10");
+    }
 }
 
 contract Environment is Base {
@@ -1419,6 +1456,31 @@ deploy_out=$(DEPLOY=true bash "$ROOT/attest.sh" --config "$TMP/multi.toml" --jso
 assert_eq "a run that simulates EOA deploys is NOT ATTESTED" "$(jq -r .attested <<<"$deploy_out")" "false"
 assert_contains "…counting them" "$(jq -r '.failures[]' <<<"$deploy_out")" "simulates 2 transaction(s) from an EOA"
 
+# Without an RPC forge records no transaction for a broadcast.
+{ multi_head Offline; claim10 'live = false'; } >"$TMP/offline.toml"
+assert_eq "a run without rpc_env and no broadcast is ATTESTED" \
+  "$(bash "$ROOT/attest.sh" --config "$TMP/offline.toml" --json 2>/dev/null | jq -r .attested)" "true"
+offline_out=$(DEPLOY=true bash "$ROOT/attest.sh" --config "$TMP/offline.toml" --json 2>/dev/null)
+assert_eq "…but not with a deploy under vm.startBroadcast" "$(jq -r '.failures[]' <<<"$offline_out")" \
+  "the script broadcasts from an EOA without rpc_env, so there is no record to check: set rpc_env, fork_block and senders, or remove the broadcast"
+
+# A producer on forge's default out directory writes beside the build artifacts,
+# which must neither hide an output nor count as one.
+{ multi_head Stray 'rpc_env = "RPC_A"'; printf '[run.env]\nFOUNDRY_PROFILE = "stock"\n'
+  claim10 'live = false'
+} >"$TMP/stray.toml"
+stock_out=$(bash "$ROOT/attest.sh" --config "$TMP/stray.toml" --json 2>/dev/null)
+assert_eq "forge's own files under out/ are not outputs" \
+  "$(jq -r '.attested, (.runs[0].written | join(","))' <<<"$stock_out" | paste -sd' ')" "true out/tx-10.json"
+stray_out=$(STRAY=true bash "$ROOT/attest.sh" --config "$TMP/stray.toml" --json 2>/dev/null)
+assert_eq "an unclaimed file the script writes under out/ is NOT ATTESTED" "$(jq -r '.failures[]' <<<"$stray_out")" \
+  "the script wrote files no claim covers (claim them or list them in unclaimed): out/stray.json"
+assert_eq "an empty record lock is forge's own file" \
+  "$(LOCK= bash "$ROOT/attest.sh" --config "$TMP/stray.toml" --json 2>/dev/null | jq -r '.attested, .failures[]')" "true"
+lock_out=$(LOCK=data bash "$ROOT/attest.sh" --config "$TMP/stray.toml" --json 2>/dev/null)
+assert_eq "…but one with anything in it is an output" "$(jq -r '.failures[]' <<<"$lock_out")" \
+  "the script wrote files no claim covers (claim them or list them in unclaimed): broadcast/Multi.s.sol/10/dry-run/run-latest.recovery.lock"
+
 # One run per chain, each given its RPC: a claim belongs to the run that wrote it.
 { multi_head PerChain 'rpc_env = "RPC_A"'; claim10 'live = false'
   run_header script/Multi.s.sol:PerChain 'rpc_env = "RPC_B"'; claim8453 'live = false'
@@ -1486,7 +1548,7 @@ deploy_toml SCOPED_RPC "$BLOCK_A" 10 "$DEPLOYER" \
   '[run.env]' "SCOPED_RPC = \"$RPC_A\"" >"$TMP/deploy.toml"
 
 pending_out=$(bash "$ROOT/attest.sh" --config "$TMP/deploy.toml" --json 2>"$TMP/pending.err")
-assert_eq "a deploy from a pinned sender is ATTESTED before it lands" "$(jq -r .attested <<<"$pending_out")" "true"
+assert_eq "a deploy from a pinned sender is ATTESTED before it lands" "$(jq -r '.attested, .failures[]' <<<"$pending_out")" "true"
 assert_eq "…recording it as pending" \
   "$(jq -r '.runs[0].sender_transactions | map("\(.from) \(.nonce) \(.state)") | join(",")' <<<"$pending_out")" \
   "${DEPLOYER,,} 1 pending"
@@ -1513,7 +1575,7 @@ cast send --private-key "$OTHER_PK" --rpc-url "$RPC_A" 0x00000000000000000000000
 cast send --private-key "$DEPLOYER_KEY" --rpc-url "$RPC_A" 0x000000000000000000000000000000000000dEaD >/dev/null
 landed_out=$(bash "$ROOT/attest.sh" --config "$TMP/deploy.toml" --json --require-live 2>/dev/null)
 assert_eq "once the deploy lands as simulated it is ATTESTED under --require-live" \
-  "$(jq -r .attested <<<"$landed_out")" "true"
+  "$(jq -r '.attested, .failures[]' <<<"$landed_out")" "true"
 assert_eq "…recording where it landed" \
   "$(jq -r '.runs[0].sender_transactions[0] | "\(.state) \(.contract)"' <<<"$landed_out")" "landed ${IMPL_D,,}"
 
@@ -1534,7 +1596,7 @@ create2_land() {
 # by its code first appearing in the block the call landed in.
 create2_land "$RPC_C" RPC_C 1
 assert_eq "a CREATE2 deploy that landed as simulated is ATTESTED under --require-live" \
-  "$(jq -r .attested <<<"$CREATE2_OUT")" "true"
+  "$(jq -r '.attested, .failures[]' <<<"$CREATE2_OUT")" "true"
 assert_eq "…found by the code it created" \
   "$(jq -r '.runs[0].sender_transactions[0] | "\(.state) \(.contract) \(.created | map(ascii_downcase) | join(","))"' <<<"$CREATE2_OUT")" \
   "landed null ${IMPL_D,,}"

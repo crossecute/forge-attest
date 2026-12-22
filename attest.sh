@@ -276,6 +276,36 @@ eoa_txs() {
     | unique_by([.chain, .from, .nonce])' "${files[@]}"
 }
 
+# forge_owned <path>: whether the path has the shape of a file forge itself writes
+# under its out, cache or broadcast directory. Anything else in them counts as
+# script output, so a transaction cannot hide there.
+forge_owned() {
+  local out="${forge_dirs[0]}" d rel name
+  [[ "$1" =~ ^"$out"/(([^/]+/)*[^/]+\.(sol|vy|yul)/[^/]+\.(json|bin|ir|iropt|asm|ewasm)|build-info/[^/]+\.json)$ ]] && return 0
+  [[ "$1" == "${forge_dirs[1]}/solidity-files-cache.json" ]] && return 0
+  for d in "${forge_dirs[@]:1}"; do
+    rel=${1#"$d"/}
+    [[ "$rel" != "$1" && "$rel" =~ ^([^/]+\.sol/[0-9]+/(dry-run/)?|multi/(dry-run/)?[^/]+\.sol-[^/]+/)([^/]+)$ ]] || continue
+    name=${BASH_REMATCH[4]}
+    # forge 1.11 locks its records with files it never writes to.
+    [[ "$name" == *.json || ( "$name" == *.recovery.lock && ! -s "$WORK/repo/$1" ) ]] && return 0
+  done
+  return 1
+}
+
+# broadcast_calls <forge output>: how many vm.broadcast/startBroadcast calls the
+# script's traces hold. Fails when there is no execution trace to read.
+broadcast_calls() {
+  grep -E '^\{' "$1" | jq -rs '
+    [.[] | objects | .traces? // empty | .[]]
+    | if any(.[]; .[0] == "Execution") then . else error("no execution trace") end
+    | [.[] | .[1].arena[].trace
+       | select((.address | ascii_downcase) == "0x7109709ecfa91a80626ff3989d68f67f5b1dd12d"
+                and (.data[0:10] | IN("0xafc98040", "0xe6962cdb", "0xf67a965b",
+                                      "0x7fb5297f", "0x7fec2a8d", "0xce817d47")))]
+    | length'
+}
+
 RUN_CHAIN=() RUN_BLOCK=() RUN_PINNED=() RUN_RPC=() RUN_SIG=()
 for (( r = 0; r < n_runs; r++ )); do
   script=$(run_cfg "$r" script)
@@ -354,8 +384,7 @@ for (( r = 0; r < n_runs; r++ )); do
   fi
   written_between "$WORK/snap.$r.before" "$WORK/snap.$r.after" >"$WORK/written.$r"
   while IFS= read -r f; do
-    for d in "${forge_dirs[@]}"; do [[ "$f" == "$d/"* ]] && continue 2; done
-    printf '%s\n' "$f"
+    forge_owned "$f" || printf '%s\n' "$f"
   done <"$WORK/written.$r" >"$WORK/outputs.$r"
 
   # A transaction simulated under vm.startBroadcast is recorded in a dry-run file.
@@ -398,6 +427,14 @@ for (( r = 0; r < n_runs; r++ )); do
       bad=1; record_fail "$label: a sender created $a in the script, which forge's record does not predict"
     done
     (( bad )) || ok "simulates $bc_tx transaction(s) from pinned senders at block $fork_block"
+  elif [[ -z "$rpc_env" ]]; then
+    # Without an RPC forge records nothing for a broadcast, so only the trace
+    # shows that Safe calldata may depend on an EOA's transaction.
+    if ! n_broadcast=$(broadcast_calls "$WORK/forge.$r.out" 2>/dev/null); then
+      record_fail "$label: could not read the script's trace to look for EOA broadcasts"
+    elif (( n_broadcast > 0 )); then
+      record_fail "$label broadcasts from an EOA without rpc_env, so there is no record to check: set rpc_env, fork_block and senders, or remove the broadcast"
+    fi
   fi
 
   expected_paths=()
