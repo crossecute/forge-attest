@@ -175,7 +175,9 @@ the same table as the live check, and must agree with the transaction's chain id
 Safe's developer dashboard) is sent as a Bearer token when set.
 `SAFE_TX_SERVICE_URL` overrides the service base URL, for a self-hosted service.
 A claim can set `safe_tx_service_url` instead, which a config with several claims
-must do, since one URL cannot serve several chains.
+must do, since one URL cannot serve several chains. The live check asks the same
+service, with or without `--attest`; `safe_network` must still name a network in
+the table.
 
 With several claims, steps 2 and 3 run for every claim before anything is signed,
 so a refusal on one chain sends nothing on any. Each claim is then signed and
@@ -1063,13 +1065,15 @@ To report a vulnerability, see [SECURITY.md](SECURITY.md).
   that reverted, fails the run.
 
 **Trusts, and why that is safe**
-- The Safe Transaction Service (check #5) is queried over the network, but a
-  compromised or impersonated service can only cause a false *negative*. The
+- The Safe Transaction Service (check #5) is queried over the network. The
   comparison is against a hash this tool derived offline from the script's own
-  output. Producing a false *positive* means returning exactly that hash, which
-  requires already knowing the honest answer and gains an attacker nothing. Treat
-  an unreachable service as an unknown, not as a pass. That is what
-  `--require-live` is for.
+  output, so no service can change what that hash is. A service can report it as
+  queued when it is not, since the hash follows from public inputs, so the live
+  result is only as good as the service asked. That is Safe's own unless the claim
+  sets `safe_tx_service_url` or the environment sets `SAFE_TX_SERVICE_URL`: review
+  that URL as you would the rest of the claim. The report prints it. Treat an
+  unreachable service as an unknown, not as a pass. That is what `--require-live`
+  is for.
 - Under `--attest`, the same service also reports the Safe's owners, nonce and
   queue, which decide whether to propose, confirm or refuse. A lying service can
   make the run refuse, or send a signature over the attested hash to a service

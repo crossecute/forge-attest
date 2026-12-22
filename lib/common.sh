@@ -57,6 +57,13 @@ network_service() { # <network>
   printf '%s' "${base/\$\{BASE_URL\}/$base_url}"
 }
 
+# The service base a run uses instead of the table's, without a trailing slash:
+# <url> (a claim's) or else SAFE_TX_SERVICE_URL. Prints nothing when neither is set.
+service_override() { # <url>
+  local url="${1:-${SAFE_TX_SERVICE_URL:-}}"
+  printf '%s' "${url%/}"
+}
+
 # Filter for text from an untrusted source before it is printed: drops colour
 # codes, then every byte outside printable ASCII except tab and newline, so the
 # text cannot carry escapes that rewrite the terminal.

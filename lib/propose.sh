@@ -31,7 +31,7 @@ source "$SCRIPT_DIR/common.sh"
 exec 3>&1 1>&2
 
 canonical="" hash="" network="" origin="forge-attest"
-service_url="${SAFE_TX_SERVICE_URL:-}" preflight=0
+service_url="" preflight=0
 WALLET=()
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -70,9 +70,8 @@ eval "$(bash "$SCRIPT_DIR/derive.sh" "$canonical")"
   || die "canonical form hashes to $(lc "$SAFE_TX_HASH"), not the attested $hash"
 
 # --- service URL --------------------------------------------------------------
-if [[ -n "$service_url" ]]; then
-  base="${service_url%/}"
-else
+base=$(service_override "$service_url")
+if [[ -z "$base" ]]; then
   base=$(network_service "$network")
   [[ -n "$base" ]] || die "unknown network '$network': not in lib/safe_hashes.sh"
   net_chain=$(network_lookup CHAIN_IDS "$network")

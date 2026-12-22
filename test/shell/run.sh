@@ -1103,10 +1103,12 @@ group "attest.sh: the live check reads one queued transaction"
 
 # A stand-in for the curl that safe_hashes.sh calls: the Safe's version, and
 # $LIVE/queue.<safe>.json, or else $LIVE/queue.json, for its queue at a nonce.
+# Each URL asked for is logged in $LIVE/log.
 LIVE="$TMP/live"
 mkdir -p "$LIVE/bin"
 cat >"$LIVE/bin/curl" <<'EOF'
 #!/usr/bin/env bash
+echo "${@: -1}" >>"$LIVE/log"
 case "${@: -1}" in
   */multisig-transactions/*)
     safe=$(grep -oiE '0x[0-9a-f]{40}' <<<"${@: -1}" | head -1)
@@ -1141,6 +1143,25 @@ assert_eq "the attested transaction queued alone is ATTESTED" "$(jq -r .attested
 assert_eq "…reporting the live hash" "$(jq -r .hashes.safe_tx_live <<<"$live_ok")" "$E2E_HASH"
 assert_contains "…and calling it the submitted tx" "$(cat "$TMP/live.err")" \
   "ATTESTED  the submitted Safe tx is exactly the output of"
+assert_eq "…asking Safe's public service" \
+  "$(grep -vc '^https://api\.safe\.global/tx-service/eth/api/' "$LIVE/log")" "0"
+
+# A claim or environment that names its own service is what gets asked.
+OWN=https://own.invalid/tx-service/eth
+{ cat "$TMP/e2e-propose.toml"; printf 'safe_tx_service_url = "%s/"\n' "$OWN"; } >"$TMP/e2e-own-service.toml"
+for how in claim environment; do
+  rm -f "$LIVE/log"
+  if [[ "$how" == claim ]]; then
+    own_out=$(live_run --config "$TMP/e2e-own-service.toml" --require-live)
+  else
+    own_out=$(SAFE_TX_SERVICE_URL="$OWN" live_run --require-live)
+  fi
+  assert_eq "a service named by the $how is ATTESTED once it has the tx queued" \
+    "$(jq -r .attested <<<"$own_out")" "true"
+  assert_eq "…and is the only one the live check asks" \
+    "$(sed "s|^$OWN/api/.*|own|" "$LIVE/log" | sort -u)" "own"
+  assert_contains "…and is named in the report" "$(cat "$TMP/live.err")" "service  : $OWN"
+done
 
 { live_tx "$E2E_CANON"; live_tx "$TMP/live-other.json"; } | live_queue
 SECONDS=0

@@ -135,7 +135,22 @@ record_fail() { # <message> [claim index]
 }
 claim_failed() { [[ -s "$WORK/fail.$1" ]]; }
 
-# live_safe_tx_hash <network> <address> <nonce> <log>
+# safe_hashes.sh has no option for the service and is vendored unmodified, so
+# this stands in for curl there. A URL outside the public service it was written
+# for is refused, so no request can reach a service other than the one named.
+service_curl() {
+  local arg args=()
+  for arg in "$@"; do
+    case "$arg" in
+      "$FORGE_ATTEST_PUBLIC_BASE"/*) args+=("$FORGE_ATTEST_SERVICE_BASE/${arg#"$FORGE_ATTEST_PUBLIC_BASE"/}") ;;
+      http://*|https://*) return 1 ;;
+      *) args+=("$arg") ;;
+    esac
+  done
+  command curl "${args[@]}"
+}
+
+# live_safe_tx_hash <network> <address> <nonce> <log> [service base]
 # Prints the hash safe_hashes.sh computes for the transaction queued at <nonce>,
 # and leaves its sanitised output in <log>. Returns 2 when several transactions
 # are queued there, 1 when no single hash could be read.
@@ -143,7 +158,15 @@ live_safe_tx_hash() {
   local hashes
   # With several transactions at one nonce the tool prompts for an index and, on
   # a closed stdin, re-prompts forever. head bounds that output and ends it.
-  { timeout 60 bash "$SCRIPT_DIR/lib/safe_hashes.sh" --network "$1" --address "$2" --nonce "$3"
+  { (
+      if [[ -n "${5:-}" ]]; then
+        export FORGE_ATTEST_PUBLIC_BASE FORGE_ATTEST_SERVICE_BASE="$5"
+        FORGE_ATTEST_PUBLIC_BASE=$(network_service "$1")
+        curl() { service_curl "$@"; }
+        export -f curl service_curl
+      fi
+      exec timeout 60 bash "$SCRIPT_DIR/lib/safe_hashes.sh" --network "$1" --address "$2" --nonce "$3"
+    )
     echo "forge-attest: exit $?"; } </dev/null 2>&1 | head -c 1048576 | printable >"$4" || true
   grep -q 'Several transactions with identical nonce' "$4" && return 2
   tail -1 "$4" | grep -qx 'forge-attest: exit 0' || return 1
@@ -712,7 +735,7 @@ fi
 for (( i = 0; i < n_claims; i++ )); do
   [[ -n "${R_HASH[i]}" ]] || continue
   prefix=$(cfg "$i" safe_ui_prefix)
-  if [[ -z "$prefix" && -z "$(cfg "$i" safe_tx_service_url)" && -z "${SAFE_TX_SERVICE_URL:-}" ]]; then
+  if [[ -z "$prefix" && -z "$(service_override "$(cfg "$i" safe_tx_service_url)")" ]]; then
     svc=$(network_service "$(cfg "$i" safe_network)")
     [[ "$svc" == */tx-service/* ]] && prefix="${svc##*/}"
   fi
@@ -889,9 +912,12 @@ fi
 # approval. Sets LIVE_HASH and, for the status table, LIVE_STATE.
 live_check() {
   local i="$1" net="$2" safe="$3" nonce="$4" want="$5" required="$6" where="$7" rc=0 msg
-  local log="$WORK/safe_hashes.$i${where:+.child}.out"
+  local log="$WORK/safe_hashes.$i${where:+.child}.out" svc
+  # The service --attest submits to; the child is on the parent's chain.
+  svc=$(service_override "$(cfg "$i" safe_tx_service_url)")
+  [[ -z "$svc" ]] || printf '    service  : %s\n' "$svc" | printable
   LIVE_HASH="" LIVE_STATE=""
-  LIVE_HASH=$(live_safe_tx_hash "$net" "$safe" "$nonce" "$log") || rc=$?
+  LIVE_HASH=$(live_safe_tx_hash "$net" "$safe" "$nonce" "$log" "$svc") || rc=$?
   if [[ "$rc" == 2 ]]; then
     # A competing transaction is evidence, not an outage: owners shown the queue
     # could sign the other one. --attest refuses the same state.
