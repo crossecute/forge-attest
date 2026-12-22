@@ -24,8 +24,10 @@ if [[ "$(v '.attested')" == "true" ]]; then
   echo
   if [[ "$(v '.layout // "flat"')" == runs ]]; then
     echo "Every claimed Safe transaction is exactly the output of the pinned script."
-  else
+  elif [[ "$(v '.hashes.safe_tx_live // ""')" != "" ]]; then
     echo "The queued Safe transaction is exactly the output of the pinned script."
+  else
+    echo "The derived Safe transaction is exactly the output of the pinned script. The queue was not checked."
   fi
 else
   echo "### ❌ NOT ATTESTED"

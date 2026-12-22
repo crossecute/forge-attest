@@ -1083,8 +1083,11 @@ jq -n \
 echo
 if [[ ${#FAILURES[@]} -eq 0 ]]; then
   if [[ "$layout" == flat ]]; then
-    printf '%s%s ATTESTED %s the submitted Safe tx is exactly the output of %s@%s\n' \
-      "$C_BOLD" "$C_GREEN" "$C_RESET" "$(run_cfg 0 script)" "${producer_commit:0:12}"
+    # Only a queued hash that was read and matched says anything about the queue.
+    subject="the submitted Safe tx" unchecked=""
+    [[ -n "${R_LIVE[0]}" ]] || { subject="the derived Safe tx" unchecked=" (queue not checked)"; }
+    printf '%s%s ATTESTED %s %s is exactly the output of %s@%s%s\n' \
+      "$C_BOLD" "$C_GREEN" "$C_RESET" "$subject" "$(run_cfg 0 script)" "${producer_commit:0:12}" "$unchecked"
   else
     printf '%s%s ATTESTED %s all %d Safe txs are exactly the outputs of %s@%s\n' \
       "$C_BOLD" "$C_GREEN" "$C_RESET" "$n_claims" "$producer_repo" "${producer_commit:0:12}"

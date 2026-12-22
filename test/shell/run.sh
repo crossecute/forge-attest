@@ -548,6 +548,8 @@ assert_contains "…and says so" "$e2e_out" "ATTESTED"
 assert_contains "…reporting the detected format" "$e2e_out" "format   : tx-builder"
 assert_contains "…and the inner transaction count" "$e2e_out" "inner tx : 2"
 assert_contains "…with Solidity agreeing with cast" "$e2e_out" "Solidity agrees with cast"
+assert_contains "…not claiming a queue it never read" "$e2e_out" \
+  "ATTESTED  the derived Safe tx is exactly the output of script/BuildBatch.s.sol:BuildBatch@${PRODUCER_COMMIT:0:12} (queue not checked)"
 
 mkdir -p "$TMP/relative-forge"
 ln -s "$(type -P forge)" "$TMP/relative-forge/forge"
@@ -1137,6 +1139,8 @@ live_tx "$E2E_CANON" | live_queue
 live_ok=$(live_run --require-live)
 assert_eq "the attested transaction queued alone is ATTESTED" "$(jq -r .attested <<<"$live_ok")" "true"
 assert_eq "…reporting the live hash" "$(jq -r .hashes.safe_tx_live <<<"$live_ok")" "$E2E_HASH"
+assert_contains "…and calling it the submitted tx" "$(cat "$TMP/live.err")" \
+  "ATTESTED  the submitted Safe tx is exactly the output of"
 
 { live_tx "$E2E_CANON"; live_tx "$TMP/live-other.json"; } | live_queue
 SECONDS=0
@@ -1806,6 +1810,20 @@ assert_contains "a multi-claim summary has a row per claim, linking its Safe{Wal
   "| \`out/a.json\` | 10 | \`$SAFE\` @ 3 | [\`$H64\`](https://app.safe.global/transactions/tx?safe=oeth:"
 assert_contains "…and links nothing not shaped like one" "$runs_summary" \
   "| \`out/b.json\` | 8453 | \`$SAFE\` @ 5 | \`$H64\` | ✅ |"
+
+for live_hash in "" "$H64"; do
+  jq -n --arg h "$H64" --arg live "$live_hash" '{attested: true, failures: [],
+    hashes: {safe_tx: $h, canonical_sha256: "c", safe_tx_live: $live},
+    safe: {address: "0x1", nonce: "7"}, producer: {script: "s", commit: "abc"}, nested: null}' >"$TMP/verdict-flat.json"
+  flat_summary=$(bash "$ROOT/lib/summary.sh" "$TMP/verdict-flat.json" "$TMP/report.log")
+  if [[ -z "$live_hash" ]]; then
+    assert_contains "a summary without a live check does not say the queue matched" "$flat_summary" \
+      "The derived Safe transaction is exactly the output of the pinned script. The queue was not checked."
+  else
+    assert_contains "a summary with a live check says the queued tx matched" "$flat_summary" \
+      "The queued Safe transaction is exactly the output of the pinned script."
+  fi
+done
 
 group "action.yml: the Attest step reports a run that fails"
 

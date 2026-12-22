@@ -48,7 +48,9 @@ re-derived later. With them, each simulated transaction must also be the one the
 sender actually sent at that nonce (see [Deploying from an EOA
 first](#deploying-from-an-eoa-first)).
 
-If all active checks pass, the submitted Safe tx is provably the script's output. If
+If all active checks pass, the Safe tx is provably the script's output. The verdict
+calls it the submitted or queued transaction only when the live check read it from the
+queue, and otherwise says the queue was not checked. If
 anything was changed (the script, the JSON, or the queued tx) at least one hash
 diverges. The run then prints **`NOT ATTESTED`** and exits non-zero. It does the
 same when no `expected_*` hash is pinned, since nothing then ties the output to one
