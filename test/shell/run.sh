@@ -643,13 +643,21 @@ fi
 exec "$REAL_FORGE" "$@"
 EOF
 chmod +x "$TMP/overlap/bin/forge"
-bash "$NORMALIZE" --input "$PRODUCER/out/batch.json" --safe "$SAFE" --nonce 8 >"$TMP/nonce8.json" 2>/dev/null
-write_config "$TMP/e2e-8.toml" "$(canonical_sha <"$TMP/nonce8.json")" "$(safe_tx_hash "$TMP/nonce8.json")"
-sed -i 's/^safe_nonce.*/safe_nonce   = "8"/' "$TMP/e2e-8.toml"
+# The second run attests a different transaction, so reading its files shows.
+bash "$NORMALIZE" --input "$FIX/safe-tx-single.json" >"$TMP/overlap-canon.json" 2>/dev/null
+cat >"$TMP/overlap.toml" <<EOF
+producer_repo   = "file://$PRODUCER"
+producer_commit = "$PRODUCER_COMMIT"
+producer_setup  = "mkdir -p out && cp '$FIX/safe-tx-single.json' out/other.json"
+producer_script = "script/BuildBatch.s.sol:BuildBatch"
+output_path     = "out/other.json"
+unclaimed       = ["out/batch.json"]
+expected_safe_tx_hash = "$(safe_tx_hash "$TMP/overlap-canon.json")"
+EOF
 run_dirs=$(compgen -G "$ROOT/out/run.*")
 real_forge=$(type -P forge)
 outer_out=$(PATH="$TMP/overlap/bin:$PATH" REAL_FORGE="$real_forge" OVERLAP_ROOT="$ROOT" \
-  OVERLAP_CONFIG="$TMP/e2e-8.toml" OVERLAP_VERDICT="$TMP/inner.json" \
+  OVERLAP_CONFIG="$TMP/overlap.toml" OVERLAP_VERDICT="$TMP/inner.json" \
   bash "$ROOT/attest.sh" --config "$TMP/e2e.toml" --json 2>/dev/null)
 assert_eq "a run overlapped by another claim's run is ATTESTED" "$(jq -r .attested <<<"$outer_out")" "true"
 assert_eq "…as is the overlapping one" "$(jq -r .attested "$TMP/inner.json")" "true"
