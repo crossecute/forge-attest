@@ -9,8 +9,8 @@ allowed-tools: [Read, Glob, Grep, Write, Edit, Bash]
 
 Request: $ARGUMENTS
 
-`${CLAUDE_PLUGIN_ROOT}` is the forge-attest checkout. Its `README.md` documents
-every claim field and check; read the "Pointing it at your own repo" and "Threat
+`${CLAUDE_PLUGIN_ROOT}` is the forge-attest checkout. Its `README.md` and `docs/`
+document every claim field and check; read the "Pointing it at your own repo" and "Threat
 model" sections before writing a claim.
 
 ## Rules
@@ -87,7 +87,7 @@ with `input_format = "safe-service"`, `input_profile = "safe-utils"`, an explici
 Safe and nonce, and reviewed hashes. `output_path` names the capture, not a file
 the producer must write. Use only public test keys for the producer's local
 signature. This transport adapter is not a network sandbox; review the actual
-HTTP/FFI code path and the limits in `README.md`. See `attest.capture.example.toml`.
+HTTP/FFI code path and the limits in `docs/producer-readers.md`. See `attest.capture.example.toml`.
 
 For decoded Transaction Builder entries, opt into `input_profile = "static-v1"`
 with `input_format = "tx-builder"` (or its `tx-builder-decoded` alias). Check that

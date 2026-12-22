@@ -1,6 +1,55 @@
-# Producer readers
+# Producer formats
+
+How each `input_format` is read, what the claim must supply, and what is refused.
+The [format table](../README.md#supported-producer-formats) lists how each one is
+detected.
+
+To see what a file folds into before you pin anything, run the normaliser on it (it
+needs `cast`):
+
+```bash
+./lib/normalize.sh --input typed-data.json --summary
+./lib/normalize.sh --input request.json --format safe-service --chain-id 1 --summary
+./lib/normalize.sh --input batch.json --profile static-v1 \
+  --safe 0x<safe> --nonce <n> --summary
+```
+
+## `safe-tx`: a complete transaction
+
+A flat object carrying the full EIP-712 `SafeTx` field set. Every field except
+`safeVersion` and `data` must be present: a missing one is an error, never filled
+in from the claim. All scalars are quoted strings so large integers survive JSON:
+
+```json
+{
+  "safe": "0x…", "chainId": "1", "safeVersion": "1.3.0",
+  "to": "0x…", "value": "0", "data": "0x…", "operation": "0",
+  "safeTxGas": "0", "baseGas": "0", "gasPrice": "0",
+  "gasToken": "0x0000000000000000000000000000000000000000",
+  "refundReceiver": "0x0000000000000000000000000000000000000000",
+  "nonce": "42"
+}
+```
 
 ## Safe EIP-712 typed data
+
+The EIP-712 envelope a signer is asked to sign, written by the producer as one
+JSON object:
+
+```json
+{
+  "types": { "EIP712Domain": [ … ], "SafeTx": [ … ] },
+  "primaryType": "SafeTx",
+  "domain": { "chainId": "1", "verifyingContract": "0x<safe>" },
+  "message": {
+    "to": "0x…", "value": "0", "data": "0x…", "operation": "0",
+    "safeTxGas": "0", "baseGas": "0", "gasPrice": "0",
+    "gasToken": "0x0000000000000000000000000000000000000000",
+    "refundReceiver": "0x0000000000000000000000000000000000000000",
+    "nonce": "42"
+  }
+}
+```
 
 `input_format = "safe-eip712"` reads a complete `{types, primaryType, domain,
 message}` envelope. Auto-detection recognizes those envelope keys too, including
@@ -26,6 +75,13 @@ type found in [Recon-Fuzz safe-utils](https://github.com/Recon-Fuzz/safe-utils/b
 It still derives the fixed two-field Safe domain. This opt-in does not permit a
 different declared domain or any missing signed field. The full profile follows
 [Base's typed-data constructor](https://github.com/base/contracts/blob/eaa7729b0a23cfe7570386e3a1c4ebefa8212c41/scripts/universal/MultisigScript.sol#L807-L839).
+
+The Safe comes from `domain.verifyingContract`, the chain from `domain.chainId`,
+and every signed field from `message`, including the nonce. Deriving the hash
+needs no `safe_address`, `safe_nonce` or `chain_id` from the claim. If it sets one
+anyway, it must agree with the file (`safe_nonce = "0"` against a nonce of 42
+fails). The live check and `--attest` still read `safe_network`, `safe_address` and
+`safe_nonce` from the claim, as for any format.
 
 The reader preserves the outer target, value, data and operation. Already-built
 MultiSend or Multicall3 calldata is not unpacked or wrapped again, even when
@@ -58,7 +114,24 @@ cross-derivation, reproduction, signing preview and test-key signing checks.
 `./test/shell/run.sh` includes the reader checks alongside the existing regression
 suite. The signing tests use a stub service and never send a real proposal.
 
+See the [fixture](../test/fixtures/safe-eip712.json).
+
 ## Exported Safe service requests
+
+The body a producer writes to propose a transaction to the Safe Transaction
+Service, saved as a file instead of sent:
+
+```json
+{
+  "safe": "0x<safe>", "to": "0x…", "value": "0", "data": "0x…", "operation": "0",
+  "safeTxGas": "0", "baseGas": "0", "gasPrice": "0",
+  "gasToken": "0x0000000000000000000000000000000000000000",
+  "refundReceiver": "0x0000000000000000000000000000000000000000",
+  "nonce": "42",
+  "sender": "0x…", "signature": "0x",
+  "contractTransactionHash": "0x<safeTxHash>"
+}
+```
 
 `input_format = "safe-service"` reads a producer-written proposal request.
 Auto-detection also recognizes `contractTransactionHash` or `safeTxHash` keys;
@@ -87,15 +160,9 @@ two omitted zero addresses, and all gas/refund fields must be zero, matching tha
 writer. A missing nonce, calldata, value, operation or numeric gas field is an
 error; claim values cannot complete those fields. Explicit null is not omission.
 
-For scripts that submit this request instead of exporting it, the optional
-run setting `capture = "safe-utils"` captures the request at the supported
-`solidity-http` curl transport. It does not change this reader's field rules.
-Each request is bound to a claimed Safe and nonce, the chain comes from the
-pinned RPC run, and every captured request must be claimed. The logical
-`output_path` is not read from the producer checkout. See the
-[runner integration and limits](../README.md#capturing-safe-utils-proposals-without-changing-the-producer)
-and [M0 example](../attest.capture.example.toml). Transport capture does not
-restrict arbitrary network or FFI activity in producer code.
+For scripts that submit this request instead of exporting it, the run setting
+`capture = "safe-utils"` [captures the request](#capturing-safe-utils-proposals-without-changing-the-producer).
+Capture does not change this reader's field rules.
 
 Only signed fields, `safe`, `chainId`, `sender`, `signature`,
 `origin` and the two hash aliases are accepted at the root. Live response fields
@@ -103,20 +170,190 @@ such as `executionDate` are refused. Every carried hash must be a complete
 32-byte hex string and equal the independently derived transaction hash; both
 aliases must agree. Missing hash aliases are allowed only when the format is
 selected explicitly. Metadata cannot establish ownership or authorize signing.
-Changing a signature/origin may change the raw source pin but not the canonical
+Changing a sender/signature/origin may change the raw source pin but not the canonical
 transaction. The Safe and chain are reconciled with the claim when supplied. Safe contract
 version comes only from the claim (default 1.3.0); request-level `safeVersion`
 is not part of these producer schemas and is refused. Numeric and file-size limits are the same as for typed data.
 
 The source must be written or captured during the reviewed producer run.
 Libraries that build a request only in memory need an export hook or the
-explicit runner capture mode above. The reader itself does not enable FFI or
+[explicit runner capture mode](#capturing-safe-utils-proposals-without-changing-the-producer). The reader itself does not enable FFI or
 run a signing path. It preserves already-built outer MultiSend calldata and never
 folds the request as a batch. Canonical bytes, wire format and execution cost
 remain the same as for an equivalent flat SafeTx. `derive.sh -` is the shared
 cast derivation used to check metadata hashes from canonical JSON on stdin.
 
+See the [request fixture](../test/fixtures/safe-service.json).
+
+## Capturing safe-utils proposals without changing the producer
+
+Set `capture = "safe-utils"` on a run to execute a proposal script that normally
+posts through `solidity-http`'s bare `curl` command over FFI. No producer wrapper,
+export method or custom JSON writer is needed. See
+[`attest.capture.example.toml`](../attest.capture.example.toml) for the unchanged M0
+nonce 22 script and its historical inputs.
+
+```toml
+[[run]]
+script = "script/ProposeTransferSwapFacilityOwner.s.sol:ProposeTransferSwapFacilityOwner"
+capture = "safe-utils"
+rpc_env = "MAINNET_RPC_URL"
+fork_block = "23834855"
+
+[run.env]
+PRIVATE_KEY = "1"  # public test key for the producer's local signing step
+
+[[run.claim]]
+output_path = "captured/nonce22.json"
+input_format = "safe-service"
+input_profile = "safe-utils"
+safe_address = "0xdcf79C332cB3Fe9d39A830a5f8de7cE6b1BD6fD1"
+safe_nonce = "22"
+expected_safe_tx_hash = "0xab7012df75fc7907ace6cb632bc3865ded2956c33fa2aab2d4b3d85167d485a6"
+```
+
+The runner enables FFI and prepends a local curl interceptor only for this run.
+It captures each inline JSON POST to `/api/v1/safes/<safe>/multisig-transactions/`,
+matches its Safe and body nonce to exactly one claim, and returns a local HTTP
+201 response. It accepts the redirect options every released safe-utils sends,
+`-L --max-redirs <0-99> --proto =https`; they change nothing because no request
+leaves the machine. Missing, duplicate or unclaimed proposals, unsupported curl options,
+non-proposal routes and transport errors fail verification, even if the script
+ignores a failed request. Multiple proposals need distinct Safe/nonce bindings
+and a claim for each one. An explicit claim chain must agree with the run's RPC;
+an omitted chain comes from that RPC. The reader checks all signed fields and
+any carried hash, and the usual cast, Solidity and live checks remain active.
+
+`output_path` names the capture; it is not a producer file. Requests are stored
+outside the producer checkout, and a script writing a file at that logical path
+fails. Both flat and runs layouts accept `capture`. Verdicts add `capture` only
+when active; a flat verdict also records its pinned fork block. The raw request
+and canonical transaction formats and on-chain costs do not change.
+
+This mode is a transport adapter, not a network sandbox. It never forwards its
+supported curl requests. Absolute curl paths, other HTTP clients, scripts that
+replace `PATH`, and arbitrary FFI can bypass it and are outside its scope. Review
+the pinned producer and setup as executable code. Use only public test keys for
+the producer's local signing step, never an owner key or hardware wallet. A
+test-key signature is request metadata, not an owner approval. The verifier's
+optional `--attest` workflow separately signs the verified canonical transaction
+with the owner's selected wallet.
+
+## `call`: just the call
+
+An object with the call and none of the `SafeTx` binding fields:
+
+```json
+{ "to": "0x…", "value": "0", "data": "0x…" }
+```
+
+It is read exactly as a one-entry `tx-array`. `value` and `data` default to `0` and
+`0x`. `operation` may be given and defaults to `0`; a call with `"operation": "1"`
+is signed as a `DELEGATECALL` to `to`, so review it as one. The Safe, nonce and
+chain id must come from the claim (`safe_address`, `safe_nonce`, `chain_id`), as
+must any non-zero gas fields. An object with `to` is detected as `call` when it
+carries none of `safe`, `chainId`, `safeVersion`, `safeTxGas`, `baseGas`,
+`gasPrice`, `gasToken`, `refundReceiver` or `nonce`, and as `safe-tx` when it
+carries any of them. An array of such calls is the `tx-array` format.
+
+## `tx-builder`: a Safe{Wallet} Transaction Builder batch
+
+The shape produced by the Safe UI's "export batch" and by FraxFinance's
+[`SafeTxHelper.writeTxs`](https://github.com/FraxFinance/frax-standard-solidity/blob/master/src/SafeTxHelper.sol):
+
+```json
+{
+  "version": "1.0",
+  "chainId": 10,
+  "createdAt": 1760128999000,
+  "meta": { "name": "Transactions Batch", "description": "" },
+  "transactions": [
+    { "to": "0x…", "value": "0", "data": "0x…", "operation": "0" }
+  ]
+}
+```
+
+## `tx-array`: a bare array
+
+Just the `transactions` list, with no envelope. `chain_id` then has to come from the
+config.
+
+## What a batch does *not* tell you
+
+A batch may declare a Safe address, but a `call` does not. Neither carries a nonce
+or gas fields. **It is not yet a transaction.** It becomes one only when bound to
+a specific Safe at a specific nonce and folded into the single call owners
+actually sign:
+
+- **more than one transaction** → packed into `multiSend(bytes)` and executed as a
+  `DELEGATECALL` into `MultiSendCallOnly`, exactly as Safe{Wallet} submits it.
+- **exactly one transaction** → sent directly to its target, also matching the UI.
+  Override with `batch_mode = "multisend"`.
+
+So `safe_address` and `safe_nonce` in `attest.toml` are *inputs to the hash* for
+batch and call formats, not just live-check settings. The same batch on a different Safe, or
+at a different nonce, is a different transaction and will not match a pin.
+
+An encoded batch can declare the Safe through `meta.createdFromSafeAddress`, top-level
+`safe`, or ether.fi's top-level `safeAddress`. `forge-attest` reads all three and
+requires every declaration to agree. A producer that declares its Safe makes the
+file self-binding, so `safe_address` becomes an independent cross-check rather
+than a required input. If the two disagree, that is a tampering signal, and the
+run fails rather than picking one. These batch schemas carry no nonce, so that
+comes from the config.
+
+The default `MultiSendCallOnly` is the canonical deployment for the configured
+`safe_version`. Versions 1.3.x, 1.4.x and 1.5.x are known. Any other version must
+name `multisend_address`.
+
+That default is **not** universal across chains. On some chains the canonical
+address is not deployed at all. On the zkSync-family chains (zkSync Era, Abstract,
+and others) a deployment with different bytecode is the one Safe{Wallet} actually
+uses. Rather than guess, `forge-attest` refuses on those chains and asks for
+`multisend_address`:
+
+```
+normalize.sh: chain 324 does not use the canonical MultiSendCallOnly for Safe 1.3.0;
+              pass --multisend explicitly (see lib/multisend-exceptions.json)
+```
+
+[`lib/multisend-exceptions.json`](../lib/multisend-exceptions.json) is generated from
+[`safe-global/safe-deployments`](https://github.com/safe-global/safe-deployments) and
+read by *both* derivations, so the two cannot drift. Safe 1.5.0 has no divergent
+chains; 1.4.1 has 7; 1.3.0 has 112.
+
+Batches are also where the byte-exact `sha256` stops being usable. `SafeTxHelper`
+stamps `createdAt` with `block.timestamp * 1000`, so the file's bytes change on every
+run. Leave `expected_output_sha256` blank for such producers and pin
+`expected_canonical_sha256` instead. The canonical form has a fixed key order,
+quoted scalars and lowercase hex. Timestamps, `meta`, key reordering, address
+checksum casing, and string-versus-number scalars therefore cannot move it, while
+anything the Safe would actually execute does.
+
 ## Decoded Transaction Builder calls
+
+Some producers write a batch that describes each call as a method and its input
+values, with no encoded calldata. The ordinary `tx-builder` reader refuses those.
+Opt in with the `static-v1` profile, and `forge-attest` encodes the calls itself:
+
+```json
+{
+  "version": "1.0",
+  "chainId": "1",
+  "meta": { "createdFromSafeAddress": "0x<safe>" },
+  "transactions": [
+    {
+      "to": "0x<token>", "value": "0", "data": null,
+      "contractMethod": {
+        "name": "transfer", "payable": false,
+        "inputs": [ { "name": "to", "type": "address" },
+                    { "name": "amount", "type": "uint256" } ]
+      },
+      "contractInputsValues": { "to": "0x<recipient>", "amount": "1000000" }
+    }
+  ]
+}
+```
 
 Enable the decoded reader through the existing batch format and an explicit
 profile. `input_format = "auto"` also works when `input_profile` is supplied;
@@ -156,6 +393,7 @@ encoding. The shell uses `cast calldata`; Solidity independently derives the
 selector and ABI words from the raw producer descriptor. A single generated
 calldata file is not shared between the derivations.
 
+Encoded and decoded entries can be mixed in one batch.
 The ordinary batch rules still select a direct single call or MultiSend, with
 Safe/nonce/chain/gas bindings and `batch_mode` overrides. The root envelope accepts
 only `version`, `chainId`, `createdAt`, `meta` and `transactions`. A Safe declared
@@ -166,6 +404,8 @@ function name. Static arguments add one 32-byte ABI word each, so a decoded meth
 is at most 1028 calldata bytes under this profile. Source descriptors vary in
 size because they carry the parameter names, types and values. Equivalent decoded
 and encoded calls have identical canonical bytes, on-chain calldata and gas cost.
+
+See the [decoded fixture](../test/fixtures/tx-builder-decoded.json).
 
 ### Version evidence and reproduction
 
@@ -312,3 +552,24 @@ transaction was executed, so `f0d751f` may differ from the commit it was built
 from. [`test/fixtures/zeus-traces.json`](../test/fixtures/zeus-traces.json) is a
 trimmed copy of that run's output. Protocol-kit's nonce and MultiSend choices were
 checked against this one transaction only.
+
+## Refused on purpose
+
+- **`contractMethod` with a null `data`.** UI exports can describe a call as an ABI
+  method descriptor plus input values. The ordinary reader requires encoded `data`;
+  opt into `static-v1` for its documented scalar types. The descriptor supplies
+  the ABI fragment, so no external ABI file is needed for that supported subset.
+- **Inner `operation: 1` under `MultiSendCallOnly`.** That contract reverts on
+  delegatecalls, so the batch could never execute. Pass the plain MultiSend via
+  `multisend_address` if you really mean it.
+- **A config value that contradicts the JSON.** If both carry a `chainId` and they
+  disagree, that is a tampering signal. It errors rather than silently picking one.
+- **A batch entry whose Safe fields disagree with the claim.** Some producers write
+  each entry as a full `SafeTransactionData` (Hyperlane's builder does), with
+  `safeTxGas`, `baseGas`, `gasPrice`, `gasToken`, `refundReceiver` and `nonce`. The
+  reader takes only `to`, `value`, `data` and `operation` from an entry, so a
+  different value would otherwise vanish from the hash. Each field present must
+  equal the value the transaction is bound to (zero unless the claim sets it), and a
+  `null` is refused. A `nonce` of `0` is also accepted as the placeholder those
+  producers write, since the nonce comes from the claim. This applies to
+  `tx-builder`, `tx-array` and the `static-v1` profile.
