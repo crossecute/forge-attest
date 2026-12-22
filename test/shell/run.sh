@@ -1262,6 +1262,7 @@ test = "producer-tests"
 # forge's default out directory, which the outputs are written into too.
 [profile.stock]
 out = "out"
+fs_permissions = [{ access = "read-write", path = "./out" }, { access = "read-write", path = "./broadcast" }]
 EOF
 cat >"$MULTI/script/Multi.s.sol" <<'EOF'
 // SPDX-License-Identifier: MIT
@@ -1280,6 +1281,7 @@ interface Vm {
     function projectRoot() external view returns (string memory);
     function writeFile(string calldata path, string calldata data) external;
     function chainId(uint256 id) external;
+    function createDir(string calldata path, bool recursive) external;
 }
 
 contract Impl {}
@@ -1332,6 +1334,12 @@ contract Stray is Base {
     function run() external {
         write(string.concat("tx-", vm.toString(block.chainid)));
         if (vm.envOr("STRAY", false)) write("stray");
+        string memory lock = vm.envOr("LOCK", string("unset"));
+        if (keccak256(bytes(lock)) != keccak256("unset")) {
+            string memory dir = string.concat(vm.projectRoot(), "/broadcast/Multi.s.sol/10/dry-run");
+            vm.createDir(dir, true);
+            vm.writeFile(string.concat(dir, "/run-latest.recovery.lock"), lock);
+        }
     }
 }
 
@@ -1467,6 +1475,11 @@ assert_eq "forge's own files under out/ are not outputs" \
 stray_out=$(STRAY=true bash "$ROOT/attest.sh" --config "$TMP/stray.toml" --json 2>/dev/null)
 assert_eq "an unclaimed file the script writes under out/ is NOT ATTESTED" "$(jq -r '.failures[]' <<<"$stray_out")" \
   "the script wrote files no claim covers (claim them or list them in unclaimed): out/stray.json"
+assert_eq "an empty record lock is forge's own file" \
+  "$(LOCK= bash "$ROOT/attest.sh" --config "$TMP/stray.toml" --json 2>/dev/null | jq -r '.attested, .failures[]')" "true"
+lock_out=$(LOCK=data bash "$ROOT/attest.sh" --config "$TMP/stray.toml" --json 2>/dev/null)
+assert_eq "…but one with anything in it is an output" "$(jq -r '.failures[]' <<<"$lock_out")" \
+  "the script wrote files no claim covers (claim them or list them in unclaimed): broadcast/Multi.s.sol/10/dry-run/run-latest.recovery.lock"
 
 # One run per chain, each given its RPC: a claim belongs to the run that wrote it.
 { multi_head PerChain 'rpc_env = "RPC_A"'; claim10 'live = false'

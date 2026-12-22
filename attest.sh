@@ -280,12 +280,15 @@ eoa_txs() {
 # under its out, cache or broadcast directory. Anything else in them counts as
 # script output, so a transaction cannot hide there.
 forge_owned() {
-  local out="${forge_dirs[0]}" d rel
+  local out="${forge_dirs[0]}" d rel name
   [[ "$1" =~ ^"$out"/(([^/]+/)*[^/]+\.(sol|vy|yul)/[^/]+\.(json|bin|ir|iropt|asm|ewasm)|build-info/[^/]+\.json)$ ]] && return 0
   [[ "$1" == "${forge_dirs[1]}/solidity-files-cache.json" ]] && return 0
   for d in "${forge_dirs[@]:1}"; do
     rel=${1#"$d"/}
-    [[ "$rel" != "$1" && "$rel" =~ ^([^/]+\.sol/[0-9]+/(dry-run/)?|multi/(dry-run/)?[^/]+\.sol-[^/]+/)[^/]+\.json$ ]] && return 0
+    [[ "$rel" != "$1" && "$rel" =~ ^([^/]+\.sol/[0-9]+/(dry-run/)?|multi/(dry-run/)?[^/]+\.sol-[^/]+/)([^/]+)$ ]] || continue
+    name=${BASH_REMATCH[4]}
+    # forge 1.11 locks its records with files it never writes to.
+    [[ "$name" == *.json || ( "$name" == *.recovery.lock && ! -s "$WORK/repo/$1" ) ]] && return 0
   done
   return 1
 }
