@@ -133,7 +133,7 @@ The action at the root of this repository runs the same script:
 
 ```yaml
 - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-- uses: crossecute/forge-attest@fe3c0808b00ed295d345251246e7ec0a0b486b78 # v1.4.2
+- uses: crossecute/forge-attest@2e44752f8aa95eb7dcf8765d1ba93dc6afff0daa # v1.5.0
   with:
     config: attest.toml
     require-live: true
