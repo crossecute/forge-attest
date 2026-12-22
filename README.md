@@ -11,10 +11,10 @@ workflow and the step fails unless every active check below passes (see
 script, `attest.sh`, which also runs locally (see [Usage](#usage)).
 
 An ops or treasury team builds a Safe transaction with a Forge script in one repo,
-then submits the resulting JSON to a Safe for signers to approve. That leaves a
-question no signer can answer: *is the thing in the Safe queue really what the
-script produced, or was it edited in between?* `forge-attest` answers it by
-re-deriving everything from a pinned commit and comparing hashes. It uses
+then submits the resulting JSON to a Safe for signers to approve. Signers
+cannot tell whether the queued transaction is what the script produced or was
+edited on the way. `forge-attest` re-derives everything from a pinned commit and
+compares hashes. It uses
 [`safe-tx-hashes-util`](https://github.com/pcaversaccio/safe-tx-hashes-util) for the
 live comparison.
 
@@ -33,10 +33,10 @@ script it runs, and the exact outputs that commit must produce. Given one,
 | 1 | **Source integrity** | Is this the genuine, unmodified output of *that* script version? | Clone the producer at the pinned commit, re-run its Forge script, and assert the emitted JSON's `sha256` equals the pinned value. |
 | 2 | **Canonical integrity** | Does it describe the same transaction, whatever the producer's formatting? | Fold the JSON into one canonical `SafeTx` and assert *its* `sha256` matches. Stable across timestamps, key order and hex casing. Use this pin when a producer does not emit the same bytes every run. |
 | 3 | **Hash derivation (cast)** | Does that map to exactly one Safe tx? | Recompute the EIP-712 `safeTxHash` from the canonical form with `cast`; assert it equals the pinned `expected_safe_tx_hash`. |
-| 4 | **Hash cross-check (Solidity)** | Is the derivation itself trustworthy? | A `forge test` re-reads the *producer's* JSON, redoes the folding and recomputes the same hash in Solidity, asserting it agrees with #3 and the pinned value. No single implementation is trusted, and normalisation itself is covered. |
+| 4 | **Hash cross-check (Solidity)** | Is the derivation itself trustworthy? | A `forge test` re-reads the *producer's* JSON, redoes the folding and recomputes the same hash in Solidity, asserting it agrees with #3 and the pinned value. You do not rely on one implementation, and the test covers normalisation too. |
 | 5 | **Live integrity** | Is the tx *actually queued in the Safe* the same one? | Run `safe-tx-hashes-util` against the Safe Transaction Service (`--network --address --nonce`) and assert the queued tx's hash equals the script-derived hash, and that no other tx is queued at that nonce. |
 
-Before those, the run itself is checked. File-based claims must be written during
+Before those, forge-attest checks the run itself. File-based claims must be written during
 this run, not copied from committed output. Captured requests and Zeus traces
 must come from this run's transport or traces. Every other file
 it writes must be claimed or listed as `unclaimed`, apart from forge's own build
@@ -154,23 +154,19 @@ or not the claim attested, so check `attested` before using one. A run that ends
 before a verdict, such as one that cannot clone the producer, sets no outputs.
 
 **Pin the action to a commit SHA, not a tag.** A tag can be moved, so whoever can
-move it decides what "verified" means in your pipeline. That is the exact property
-this tool exists to remove. Pinning a SHA fixes the action, `attest.sh`, `lib/`,
+move it decides what "verified" means in your pipeline. forge-attest exists to prevent that. Pinning a SHA fixes the action, `attest.sh`, `lib/`,
 and the Solidity cross-check together, because they are all this one repository at
 one commit. `foundry-version` matters for the same reason: `forge` re-runs the
 producer's script, so a moving toolchain can move the output bytes. That is why it
 defaults to a pinned release rather than `stable`. Override it deliberately, and
 bump it as a reviewed change.
 
-That argument binds us too, so the action pins its own dependencies by commit SHA
-rather than by tag. Otherwise whoever could move a tag we referenced would get code
-execution inside the verification step of every pipeline using this action. That is
-the one step whose output everyone downstream is trusting.
+The action pins its own dependencies by commit SHA too. Otherwise whoever could
+move a tag we referenced would get code execution inside the verification step of
+every pipeline using this action, and everyone downstream trusts that step's output.
 
-A pin nobody moves has its own problem. It freezes the repo on whatever was current
-the day it was written, and misses exactly the security fixes that made pinning
-worth doing. [`.github/dependabot.yml`](.github/dependabot.yml) proposes the bumps,
-review decides, and the pin stays a SHA.
+Pins also go stale and miss security fixes, so
+[`.github/dependabot.yml`](.github/dependabot.yml) proposes SHA bumps for review.
 
 ## Supported producer formats
 
@@ -408,8 +404,7 @@ To report a vulnerability, see [SECURITY.md](SECURITY.md).
 ### Running this is running the config's code
 
 `producer_setup` is executed with `bash -c`, and `forge script` runs the producer's
-Solidity. Both are the point, because the tool cannot reproduce a build without
-running it. It does mean **whoever can edit `attest.toml` can execute code on the
+Solidity. The tool has to run both to reproduce the build, so **whoever can edit `attest.toml` can execute code on the
 runner.**
 
 In your own CI that is usually fine: the config is in your repo, behind review. Two
@@ -418,7 +413,7 @@ cases deserve care.
 - **Fork pull requests.** With the standard `pull_request` trigger, a fork PR that
   edits `attest.toml` gets code execution in your CI. GitHub runs it with a
   read-only token and no access to secrets, so this is the ordinary "CI builds
-  untrusted code" situation. It is acceptable, but worth knowing.
+  untrusted code" situation. This is acceptable.
 - **Never use `pull_request_target`.** It runs with the base repo's secrets and a
   writable token, against the *fork's* files. Combined with `producer_setup` that
   hands an attacker your secrets. If you need attestation on fork PRs, keep
@@ -429,8 +424,7 @@ a repo you control.
 
 ## Tests
 
-The verifier has its own test suite. Nothing it attests is worth much if its two
-hash derivations do not agree.
+The verifier has its own test suite. An attestation depends on its two hash derivations agreeing.
 
 ```bash
 forge test            # Solidity: hashing, MultiSend packing, every JSON format
@@ -459,10 +453,9 @@ exercised on every push rather than only in consumers' pipelines.
 
 ## Trust anchor
 
-`forge-attest` never asks you to trust *it*. Every hash is derived three ways from
+You do not have to trust `forge-attest`. Every hash is derived three ways from
 inputs you pin: with `cast`, in Solidity, and live with `safe-tx-hashes-util`. The
-two offline implementations fold batches independently rather than sharing code. Do
-not trust, verify.
+two offline implementations fold batches independently rather than sharing code.
 
 ## Licence
 
