@@ -38,6 +38,11 @@ call value a JavaScript number rounds	.traces[1][1].arena[5].trace.value = "0x20
 malformed call data	.traces[1][1].arena[5].trace.data = "0x6"
 no calls as the multisig	.traces[1][1].arena |= map(if .parent == 0 then .trace.kind = "STATICCALL" else . end)
 CASES
+jq '.traces[1][1].arena[5].trace.caller = "0x9f7cf1d1f558e57ef88a59ac3d47214ef25b6a06"' \
+  "$FIX/zeus-traces.json" >"$TMP/zeus-self.json"
+assert_contains "a call traced as the script's names the forge version needed" \
+  "$(bash "$NORMALIZE" --input "$TMP/zeus-self.json" --format zeus-traces "${ZEUS_FLAGS[@]}" 2>&1 >/dev/null)" \
+  "zeus-traces needs forge 1.8.0 or later"
 reader_reject "zeus-traces has no profiles" . zeus-traces.json zeus-traces safe-utils "${ZEUS_FLAGS[@]}"
 reader_reject "several calls need the CLI's MultiSend named" . zeus-traces.json zeus-traces "" \
   --chain-id 1 --nonce 0 --safe-version 1.4.1
@@ -115,17 +120,29 @@ safe_nonce = "5"
 expected_canonical_sha256 = "$zeus_digest"
 expected_safe_tx_hash = "$zeus_hash"
 TOML
-  output=$(ZEUS_RPC="http://127.0.0.1:$ZEUS_PORT" bash "$ROOT/attest.sh" --config "$TMP/zeus-e2e.toml" --json 2>"$TMP/zeus-e2e.log" || true)
-  assert_eq "a zeus-like script attests against an independent fold of its calls" "$(jq -r .attested <<<"$output")" true
-  assert_eq "the Safe comes from the event and both derivations agree" \
-    "$(jq -r --arg h "$zeus_hash" '[.hashes.safe_tx == $h, .hashes.safe_tx_solidity == $h] | @tsv' <<<"$output")" \
-    $'true\ttrue'
-  assert_eq "the verdict records the entry point and block the traces came from" \
-    "$(jq -r '[.fork_block, .sig] | @tsv' <<<"$output")" $'0\texecute()'
-  sed "s/^expected_safe_tx_hash = .*/expected_safe_tx_hash = \"0x$(printf '1%.0s' $(seq 64))\"/" \
-    "$TMP/zeus-e2e.toml" >"$TMP/zeus-wrong.toml"
-  output=$(ZEUS_RPC="http://127.0.0.1:$ZEUS_PORT" bash "$ROOT/attest.sh" --config "$TMP/zeus-wrong.toml" --json 2>/dev/null || true)
-  assert_eq "a wrong pinned hash is not attested" "$(jq -r .attested <<<"$output")" false
+  # Forge 1.8.0 is the first release whose traces give a pranked call the pranked
+  # address as its caller.
+  forge_version=$(forge --version | head -1 | grep -oE '[0-9]+\.[0-9]+\.[0-9]+')
+  if [[ "$(printf '1.8.0\n%s\n' "$forge_version" | sort -V | head -1)" == 1.8.0 ]]; then
+    output=$(ZEUS_RPC="http://127.0.0.1:$ZEUS_PORT" bash "$ROOT/attest.sh" --config "$TMP/zeus-e2e.toml" --json 2>"$TMP/zeus-e2e.log" || true)
+    assert_eq "a zeus-like script attests against an independent fold of its calls" "$(jq -r .attested <<<"$output")" true
+    assert_eq "the Safe comes from the event and both derivations agree" \
+      "$(jq -r --arg h "$zeus_hash" '[.hashes.safe_tx == $h, .hashes.safe_tx_solidity == $h] | @tsv' <<<"$output")" \
+      $'true\ttrue'
+    assert_eq "the verdict records the entry point and block the traces came from" \
+      "$(jq -r '[.fork_block, .sig] | @tsv' <<<"$output")" $'0\texecute()'
+    sed "s/^expected_safe_tx_hash = .*/expected_safe_tx_hash = \"0x$(printf '1%.0s' $(seq 64))\"/" \
+      "$TMP/zeus-e2e.toml" >"$TMP/zeus-wrong.toml"
+    output=$(ZEUS_RPC="http://127.0.0.1:$ZEUS_PORT" bash "$ROOT/attest.sh" --config "$TMP/zeus-wrong.toml" --json 2>/dev/null || true)
+    assert_eq "a wrong pinned hash is not attested" "$(jq -r .attested <<<"$output")" false
+  else
+    if ZEUS_RPC="http://127.0.0.1:$ZEUS_PORT" bash "$ROOT/attest.sh" --config "$TMP/zeus-e2e.toml" --json >/dev/null 2>"$TMP/zeus-e2e.log"; then
+      fail "a zeus-traces run on forge $forge_version is refused"
+    else
+      assert_contains "a zeus-traces run on forge $forge_version names the version needed" \
+        "$(cat "$TMP/zeus-e2e.log")" "zeus-traces needs forge 1.8.0 or later"
+    fi
+  fi
   sed '/^fork_block/d' "$TMP/zeus-e2e.toml" >"$TMP/zeus-unpinned.toml"
   if ZEUS_RPC="http://127.0.0.1:$ZEUS_PORT" bash "$ROOT/attest.sh" --config "$TMP/zeus-unpinned.toml" --json >/dev/null 2>"$TMP/zeus-unpinned.log"; then
     fail "a zeus-traces run without fork_block is refused"

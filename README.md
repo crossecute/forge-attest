@@ -69,7 +69,7 @@ anyone reviewed.
 ```
 
 Requirements: `git`, `foundry` (`forge` + `cast`), `jq`, `sha256sum`, `bash`, and
-`curl` for `--attest`.
+`curl` for `--attest`. A `zeus-traces` claim needs forge 1.8.0 or later.
 
 Exit code is the verdict: `0` attested, `1` not.
 
@@ -159,7 +159,8 @@ and the Solidity cross-check together, because they are all this one repository 
 one commit. `foundry-version` matters for the same reason: `forge` re-runs the
 producer's script, so a moving toolchain can move the output bytes. That is why it
 defaults to a pinned release rather than `stable`. Override it deliberately, and
-bump it as a reviewed change.
+bump it as a reviewed change. A [`zeus-traces`](docs/producer-readers.md#zeus-traces)
+claim needs `foundry-version: v1.8.0` or later, which is newer than the default.
 
 The action pins its own dependencies by commit SHA too. Otherwise whoever could
 move a tag we referenced would get code execution inside the verification step of
