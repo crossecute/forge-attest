@@ -1535,7 +1535,7 @@ deploy_toml SCOPED_RPC "$BLOCK_A" 10 "$DEPLOYER" \
   '[run.env]' "SCOPED_RPC = \"$RPC_A\"" >"$TMP/deploy.toml"
 
 pending_out=$(bash "$ROOT/attest.sh" --config "$TMP/deploy.toml" --json 2>"$TMP/pending.err")
-assert_eq "a deploy from a pinned sender is ATTESTED before it lands" "$(jq -r .attested <<<"$pending_out")" "true"
+assert_eq "a deploy from a pinned sender is ATTESTED before it lands" "$(jq -r '.attested, .failures[]' <<<"$pending_out")" "true"
 assert_eq "…recording it as pending" \
   "$(jq -r '.runs[0].sender_transactions | map("\(.from) \(.nonce) \(.state)") | join(",")' <<<"$pending_out")" \
   "${DEPLOYER,,} 1 pending"
@@ -1562,7 +1562,7 @@ cast send --private-key "$OTHER_PK" --rpc-url "$RPC_A" 0x00000000000000000000000
 cast send --private-key "$DEPLOYER_KEY" --rpc-url "$RPC_A" 0x000000000000000000000000000000000000dEaD >/dev/null
 landed_out=$(bash "$ROOT/attest.sh" --config "$TMP/deploy.toml" --json --require-live 2>/dev/null)
 assert_eq "once the deploy lands as simulated it is ATTESTED under --require-live" \
-  "$(jq -r .attested <<<"$landed_out")" "true"
+  "$(jq -r '.attested, .failures[]' <<<"$landed_out")" "true"
 assert_eq "…recording where it landed" \
   "$(jq -r '.runs[0].sender_transactions[0] | "\(.state) \(.contract)"' <<<"$landed_out")" "landed ${IMPL_D,,}"
 
@@ -1583,7 +1583,7 @@ create2_land() {
 # by its code first appearing in the block the call landed in.
 create2_land "$RPC_C" RPC_C 1
 assert_eq "a CREATE2 deploy that landed as simulated is ATTESTED under --require-live" \
-  "$(jq -r .attested <<<"$CREATE2_OUT")" "true"
+  "$(jq -r '.attested, .failures[]' <<<"$CREATE2_OUT")" "true"
 assert_eq "…found by the code it created" \
   "$(jq -r '.runs[0].sender_transactions[0] | "\(.state) \(.contract) \(.created | map(ascii_downcase) | join(","))"' <<<"$CREATE2_OUT")" \
   "landed null ${IMPL_D,,}"
