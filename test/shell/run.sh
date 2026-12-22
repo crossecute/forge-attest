@@ -1032,6 +1032,31 @@ PATH="$STUB/bin:$PATH" STUB="$STUB" bash "$ROOT/lib/propose.sh" --canonical "$E2
 assert_eq "a network name resolves through safe_hashes.sh's base URL" \
   "$(head -1 "$STUB/log")" "GET https://api.safe.global/tx-service/eth/api/v1/safes/$SAFE/"
 
+# Only Safe's host and the environment's own URL get the key, and only over https.
+key_sent_to() { # <SAFE_TX_SERVICE_URL> [--service-url <url>] -> "sent" or "withheld", after a full proposal
+  stub_state 7 '[]'
+  if ! PATH="$STUB/bin:$PATH" STUB="$STUB" SAFE_TX_SERVICE_URL="$1" SAFE_API_KEY=test-key \
+       bash "$ROOT/lib/propose.sh" --canonical "$E2E_CANON" --hash "$E2E_HASH" --network ethereum "${@:2}" \
+       -- --private-key "$OWNER_PK" >/dev/null 2>"$TMP/propose.err"; then
+    echo "propose failed"
+  elif [[ -f "$STUB/auth" ]]; then echo sent
+  else echo withheld; fi
+}
+assert_eq "the API key goes to Safe's service" "$(key_sent_to "")" "sent"
+assert_eq "…but not to a service only the claim names" \
+  "$(key_sent_to "" --service-url https://other.invalid/tx-service/eth)" "withheld"
+assert_contains "…saying so" "$(cat "$TMP/propose.err")" "SAFE_API_KEY is not sent to this service"
+assert_eq "…nor to a claim's URL while the environment names another" \
+  "$(key_sent_to https://stub.invalid/tx-service/eth --service-url https://other.invalid/tx-service/eth)" "withheld"
+assert_eq "…nor to a host that only starts like Safe's" \
+  "$(key_sent_to "" --service-url https://api.safe.global.other.invalid/tx-service/eth)" "withheld"
+assert_eq "…nor to Safe's host without https" \
+  "$(key_sent_to "" --service-url http://api.safe.global/tx-service/eth)" "withheld"
+assert_eq "…nor to the environment's URL without https" \
+  "$(key_sent_to http://stub.invalid/tx-service/eth)" "withheld"
+assert_eq "a claim naming the environment's URL gets the key" \
+  "$(key_sent_to https://stub.invalid/tx-service/eth/ --service-url https://stub.invalid/tx-service/eth)" "sent"
+
 group "attest.sh --attest: only an attested transaction is sent"
 
 sed 's/^safe_network.*/safe_network = "ethereum"/' "$TMP/e2e-unpinned.toml" >"$TMP/e2e-propose-unpinned.toml"

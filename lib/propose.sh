@@ -14,7 +14,8 @@
 #         With --preflight it stops before signing, and PROPOSE_ACTION is what a
 #         full run would do. Nothing is sent.
 #
-# Env:    SAFE_API_KEY         sent as a Bearer token when set
+# Env:    SAFE_API_KEY         sent as a Bearer token, only over https and only to
+#                              Safe's service or SAFE_TX_SERVICE_URL
 #         SAFE_TX_SERVICE_URL  service base without `/api`, used when
 #                              --service-url is not given (self-hosted, tests)
 #
@@ -80,11 +81,20 @@ if [[ -z "$base" ]]; then
 fi
 api="$base/api"
 
+# A claim can name the service, and on a fork PR the claim is the attacker's, so
+# the key follows only a destination the claim did not choose.
+api_key=""
+env_url="${SAFE_TX_SERVICE_URL:-}"
+if [[ "$base" == https://* ]] \
+   && [[ "$base" == https://api.safe.global/* || "$base" == "${env_url%/}" ]]; then
+  api_key="${SAFE_API_KEY:-}"
+fi
+
 # api <METHOD> <path> [body file] -> response body in $TMP/resp, status on stdout
 api() {
   local args=(-sS --max-time 30 -o "$TMP/resp" -w '%{http_code}' -X "$1"
               -H 'accept: application/json')
-  [[ -n "${SAFE_API_KEY:-}" ]] && args+=(-H "Authorization: Bearer $SAFE_API_KEY")
+  [[ -n "$api_key" ]] && args+=(-H "Authorization: Bearer $api_key")
   [[ -n "${3:-}" ]] && args+=(-H 'content-type: application/json' --data-binary "@$3")
   curl "${args[@]}" "$api$2" || true
 }
@@ -100,8 +110,12 @@ shaped() { # <regex> <what> <value>
   [[ "$3" =~ $1 ]] || die "Safe Transaction Service returned a malformed $2"
 }
 
-[[ -n "${SAFE_API_KEY:-}" ]] || warn "SAFE_API_KEY is not set: the service may reject or rate-limit requests"
 printf '    service  : %s\n' "$base"
+if [[ -z "${SAFE_API_KEY:-}" ]]; then
+  warn "SAFE_API_KEY is not set: the service may reject or rate-limit requests"
+elif [[ -z "$api_key" ]]; then
+  warn "SAFE_API_KEY is not sent to this service: it goes only over https, to Safe's service or SAFE_TX_SERVICE_URL"
+fi
 
 # --- signer and Safe state ----------------------------------------------------
 sender=$(cast to-check-sum-address "$(cast wallet address "${WALLET[@]}")")

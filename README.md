@@ -172,7 +172,9 @@ The first owner to run it proposes and each later owner confirms, with the same
 command. The claim must set `safe_network`, `safe_address` and `safe_nonce`, since
 the live check needs all three. The service is chosen from `safe_network` using
 the same table as the live check, and must agree with the transaction's chain id. `SAFE_API_KEY` (from
-Safe's developer dashboard) is sent as a Bearer token when set.
+Safe's developer dashboard) is sent as a Bearer token when set, only over https,
+and only to Safe's service or the URL in `SAFE_TX_SERVICE_URL`. A service that
+only a claim names gets no key, since whoever writes the claim chooses that URL.
 `SAFE_TX_SERVICE_URL` overrides the service base URL, for a self-hosted service.
 A claim can set `safe_tx_service_url` instead, which a config with several claims
 must do, since one URL cannot serve several chains. The live check asks the same
