@@ -50,14 +50,15 @@
 #             [--approval plain|preimage-suffix --parent-canonical FILE]
 set -euo pipefail
 
+# shellcheck source=common.sh
+source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
+DIE_PREFIX="nested.sh:"
+
 PARENT_SAFE=""; PARENT_HASH=""; CHILD_SAFE=""; CHILD_NONCE=""
 CHAIN_ID=""; SAFE_VERSION="1.3.0"; APPROVAL="plain"; PARENT_CANONICAL=""
 
 APPROVE_HASH_SELECTOR="d4d9bdcd"
 PREIMAGE_SUFFIX_SELECTOR="fb4e87b0"
-
-die() { printf 'nested.sh: %s\n' "$*" >&2; exit 1; }
-lower() { printf '%s' "${1,,}"; }
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -69,14 +70,14 @@ while [[ $# -gt 0 ]]; do
     --safe-version) SAFE_VERSION="$2"; shift 2 ;;
     --approval)     APPROVAL="$2"; shift 2 ;;
     --parent-canonical) PARENT_CANONICAL="$2"; shift 2 ;;
-    -h|--help)      source "$(dirname "${BASH_SOURCE[0]}")/common.sh"; usage "$0"; exit 0 ;;
+    -h|--help)      usage "$0"; exit 0 ;;
     *) die "unknown argument: $1 (try --help)" ;;
   esac
 done
 
-parent_safe=$(lower "$PARENT_SAFE")
-child_safe=$(lower "$CHILD_SAFE")
-parent_hash=$(lower "$PARENT_HASH")
+parent_safe=$(lc "$PARENT_SAFE")
+child_safe=$(lc "$CHILD_SAFE")
+parent_hash=$(lc "$PARENT_HASH")
 
 [[ "$parent_safe" =~ ^0x[0-9a-f]{40}$ ]] || die "--parent-safe must be a 20-byte address"
 [[ "$child_safe"  =~ ^0x[0-9a-f]{40}$ ]] || die "--child-safe must be a 20-byte address"
@@ -132,15 +133,10 @@ case "$APPROVAL" in
   *) die "--approval must be plain or preimage-suffix" ;;
 esac
 
-# The approval data arrives on stdin: with preimage-suffix it carries the parent's data, which can
-# exceed the 128 KiB a single argument may hold.
-printf '%s' "$approve_data" | jq -Rs \
-  --arg safe "$child_safe" \
-  --arg chainId "$CHAIN_ID" \
-  --arg safeVersion "$SAFE_VERSION" \
-  --arg to "$parent_safe" \
-  --arg nonce "$CHILD_NONCE" \
-  '{safe:$safe, chainId:$chainId, safeVersion:$safeVersion, to:$to, value:"0",
-    data:., operation:"0", safeTxGas:"0", baseGas:"0", gasPrice:"0",
-    gasToken:"0x0000000000000000000000000000000000000000",
-    refundReceiver:"0x0000000000000000000000000000000000000000", nonce:$nonce}'
+# The approval data arrives on stdin: with preimage-suffix it carries the parent's data.
+zero=0x0000000000000000000000000000000000000000
+printf '%s' "$approve_data" | canonical_safe_tx \
+  --arg safe "$child_safe" --arg chainId "$CHAIN_ID" --arg safeVersion "$SAFE_VERSION" \
+  --arg to "$parent_safe" --arg value 0 --arg operation 0 \
+  --arg safeTxGas 0 --arg baseGas 0 --arg gasPrice 0 \
+  --arg gasToken "$zero" --arg refundReceiver "$zero" --arg nonce "$CHILD_NONCE"

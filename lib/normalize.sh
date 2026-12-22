@@ -78,6 +78,9 @@
 set -euo pipefail
 
 NORMALIZE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=common.sh
+source "$NORMALIZE_DIR/common.sh"
+DIE_PREFIX="normalize.sh:"
 
 INPUT=""; FORMAT="auto"; PROFILE=""
 SAFE=""; NONCE=""; CHAIN_ID=""; SAFE_VERSION=""
@@ -103,8 +106,6 @@ is_call_only() {
   esac
 }
 
-die() { printf 'normalize.sh: %s\n' "$*" >&2; exit 1; }
-
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --input)           INPUT="$2"; shift 2 ;;
@@ -123,7 +124,7 @@ while [[ $# -gt 0 ]]; do
     --refund-receiver) REFUND_RECEIVER="$2"; shift 2 ;;
     --print-digest)    PRINT_DIGEST=1; shift ;;
     --summary)         SUMMARY=1; shift ;;
-    -h|--help)         source "$NORMALIZE_DIR/common.sh"; usage "$0"; exit 0 ;;
+    -h|--help)         usage "$0"; exit 0 ;;
     *) die "unknown argument: $1 (try --help)" ;;
   esac
 done
@@ -132,12 +133,11 @@ done
 [[ -f "$INPUT" ]] || die "no such file: $INPUT"
 jq -e . "$INPUT" >/dev/null 2>&1 || die "not valid JSON: $INPUT"
 
-lower()   { printf '%s' "${1,,}"; }
 strip0x() { local v="${1#0x}"; printf '%s' "${v#0X}"; }
 
 # Normalise an address to lowercase 0x + 40 hex, rejecting anything else.
 norm_addr() {
-  local a; a=$(lower "${1:-}")
+  local a; a=$(lc "${1:-}")
   [[ "$a" =~ ^0x[0-9a-f]{40}$ ]] || die "not a 20-byte address: ${1:-<empty>}"
   printf '%s' "$a"
 }
@@ -146,7 +146,7 @@ norm_addr() {
 norm_data() {
   local d="${1:-}"
   if [[ -z "$d" || "$d" == "null" ]]; then printf '0x'; return; fi
-  d=$(lower "$d")
+  d=$(lc "$d")
   [[ "$d" == 0x* ]] || d="0x$d"
   [[ "$d" =~ ^0x([0-9a-f]{2})*$ ]] || die "not even-length hex data: $1"
   printf '%s' "$d"
@@ -168,7 +168,7 @@ norm_uint() {
 # tool exists to detect.
 reconcile() {
   local what="$1" from_json="${2:-}" from_flag="${3:-}" other_source="${4:-config}" jn fn
-  jn=$(lower "$from_json"); fn=$(lower "$from_flag")
+  jn=$(lc "$from_json"); fn=$(lc "$from_flag")
   [[ "$jn" == "null" ]] && jn=""
   if [[ -n "$jn" && -n "$fn" && "$jn" != "$fn" ]]; then
     die "$what mismatch: JSON says '$from_json' but $other_source says '$from_flag'"
@@ -430,15 +430,11 @@ fi
 # --- emit the canonical SafeTx ------------------------------------------------
 # Fixed key order, every scalar quoted (large integers survive JSON intact), all
 # hex lowercase. This is the byte-for-byte artifact whose sha256 gets pinned.
-# `data` arrives on stdin: it can exceed the 128 KiB a single argument may hold.
-canonical=$(printf '%s' "$data" | jq -Rs \
+canonical=$(printf '%s' "$data" | canonical_safe_tx \
   --arg safe "$safe" --arg chainId "$chain_id" --arg safeVersion "$safe_version" \
   --arg to "$to" --arg value "$value" --arg operation "$operation" \
   --arg safeTxGas "$safe_tx_gas" --arg baseGas "$base_gas" --arg gasPrice "$gas_price" \
-  --arg gasToken "$gas_token" --arg refundReceiver "$refund_receiver" --arg nonce "$nonce" \
-  '{safe:$safe, chainId:$chainId, safeVersion:$safeVersion, to:$to, value:$value,
-    data:., operation:$operation, safeTxGas:$safeTxGas, baseGas:$baseGas,
-    gasPrice:$gasPrice, gasToken:$gasToken, refundReceiver:$refundReceiver, nonce:$nonce}')
+  --arg gasToken "$gas_token" --arg refundReceiver "$refund_receiver" --arg nonce "$nonce")
 
 if [[ "$FORMAT" == "safe-service" ]]; then reader_service_hashes "$canonical"; fi
 
@@ -452,7 +448,7 @@ if [[ "$SUMMARY" == 1 ]]; then
         s_val=$(printf '%s' "$batch_json" | jq -r ".[$i].value")
         s_data=$(norm_data "$(printf '%s' "$batch_json" | jq -r ".[$i].data")")
         printf '      [%d] %s value=%s selector=%s (%d bytes)\n' \
-          "$i" "$(lower "$s_to")" "$s_val" "${s_data:0:10}" "$(( (${#s_data} - 2) / 2 ))"
+          "$i" "$(lc "$s_to")" "$s_val" "${s_data:0:10}" "$(( (${#s_data} - 2) / 2 ))"
       done
     fi
     printf '    signs as : %s operation=%s\n' "$to" "$operation"

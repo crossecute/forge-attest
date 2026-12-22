@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# common.sh: logging helpers and a tiny flat-TOML reader for forge-attest.
+# common.sh: helpers shared by forge-attest's scripts.
 
 COMMON_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
@@ -15,7 +15,9 @@ step() { printf '%s==>%s %s\n' "$C_BOLD" "$C_RESET" "$*"; }
 ok()   { printf '  %s✓%s %s\n' "$C_GREEN" "$C_RESET" "$*"; }
 warn() { printf '  %s!%s %s\n' "$C_YELLOW" "$C_RESET" "$*"; }
 fail() { printf '  %s✗%s %s\n' "$C_RED" "$C_RESET" "$*"; }
-die()  { printf '%serror:%s %s\n' "$C_RED" "$C_RESET" "$*" >&2; exit 1; }
+# A script that reports errors under its own name sets DIE_PREFIX after sourcing.
+DIE_PREFIX="${C_RED}error:${C_RESET}"
+die()  { printf '%s %s\n' "$DIE_PREFIX" "$*" >&2; exit 1; }
 
 # The comment block that opens a script, without the shebang: its --help text.
 usage() { # <script>
@@ -43,8 +45,18 @@ toml_get() {
   printf '%s' "$val"
 }
 
-# normalise a hex string to lowercase 0x-prefixed
+# lowercase
 lc() { printf '%s' "${1,,}"; }
+
+# canonical_safe_tx --arg <name> <value>...: the canonical SafeTx, taking `data`
+# from stdin (it can exceed the 128 KiB a single argument may hold) and every
+# other field as a jq --arg of the same name. Users pin the sha256 of this
+# output, so the key order must not change.
+canonical_safe_tx() {
+  jq -Rs "$@" '{safe:$safe, chainId:$chainId, safeVersion:$safeVersion, to:$to, value:$value,
+    data:., operation:$operation, safeTxGas:$safeTxGas, baseGas:$baseGas,
+    gasPrice:$gasPrice, gasToken:$gasToken, refundReceiver:$refundReceiver, nonce:$nonce}'
+}
 
 # derive_hashes <canonical json>: sets DOMAIN_HASH, MESSAGE_HASH and SAFE_TX_HASH
 # from derive.sh, or returns its status with all three unset, so no caller can

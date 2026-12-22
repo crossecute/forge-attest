@@ -71,11 +71,11 @@ reader_service() {
 }
 
 reader_service_hashes() {
-  local canonical="$1" derived carried
-  derived=$(bash "$NORMALIZE_DIR/derive.sh" - <<<"$canonical" | sed -n 's/^SAFE_TX_HASH=//p')
+  local canonical="$1" carried
+  derive_hashes - <<<"$canonical"
   for carried in "$SERVICE_HASH" "$SERVICE_ALT_HASH"; do
     [[ -n "$carried" ]] || continue
-    [[ "${carried,,}" =~ ^0x[0-9a-f]{64}$ && "${carried,,}" == "$derived" ]] \
+    [[ "${carried,,}" =~ ^0x[0-9a-f]{64}$ && "${carried,,}" == "$SAFE_TX_HASH" ]] \
       || die "service transaction hash does not match the independently derived SafeTx"
   done
 }
