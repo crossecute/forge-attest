@@ -486,6 +486,9 @@ expected_safe_tx_hash     = "0x9e338be37a1756a80652767968a61be506fce16a0cbbec8d7
 
 What the claim and the run must provide:
 
+- Forge 1.8.0 or later. Older forge traces a call made under `vm.startPrank` as
+  the script's own, so the run fails. The Action installs 1.7.1 by default: set
+  its `foundry-version` input to `v1.8.0` or later.
 - `fork_block` and `rpc_env`. The Zeus CLI keeps only calls that succeed, so a call
   that reverts at another block would drop out of the batch without a message. A
   claim without them is refused when the config is read.
@@ -525,14 +528,15 @@ batch then follows the ordinary rules: one call is sent directly, several are
 packed into `multiSend(bytes)` and delegatecalled. The canonical SafeTx, verdict
 schema and on-chain cost are those of the equivalent `tx-array`.
 
-**Differs from the Zeus CLI on current Foundry.** The CLI keeps calls whose trace
-caller is the script contract, working around
+**Differs from the Zeus CLI on forge 1.8.0 and later.** The CLI keeps calls
+whose trace caller is the script contract, working around
 [foundry-rs/foundry#10050](https://github.com/foundry-rs/foundry/issues/10050).
-Forge 1.8.1 reports the pranked multisig as the caller, so that filter keeps no
-calls there. This reader accepts the multisig as caller and rejects a call whose
-caller is the script, which pre-fix Foundry could not tell apart. The verdict
-records the forge version; pin `expected_forge_version` so the shape of the
-traces cannot change under a pin.
+[Forge 1.8.0 reports the pranked multisig](https://github.com/foundry-rs/foundry/pull/15801)
+as the caller, so that filter keeps no calls there. This reader accepts the
+multisig as caller and rejects a call whose caller is the script: older forge
+reports a pranked call and the script's own that way, and the trace cannot tell
+them apart. The verdict records the forge version; pin `expected_forge_version`
+so the shape of the traces cannot change under a pin.
 
 The shell reader selects children by `parent`. The Solidity cross-check selects
 them from the entry call's `children`, reads the event with its own ABI decoding

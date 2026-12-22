@@ -156,10 +156,11 @@ reader_decoded() {
 
 # zeus-traces: the calls a Zeus MultisigBuilder script makes as its multisig, read
 # from `forge script --json` output. The Zeus CLI keeps successful CALLs whose
-# trace caller is the script contract (foundry#10050). Forge now reports the
-# pranked address as the caller, so that filter selects nothing on current
-# Foundry. This reader takes the script's own direct CALLs made as the multisig,
-# and refuses anything that filter would have skipped or included differently.
+# trace caller is the script contract (foundry#10050). Forge 1.8.0 and later
+# report the pranked address as the caller, so that filter selects nothing there.
+# This reader takes the script's own direct CALLs made as the multisig, and
+# refuses anything that filter would have skipped or included differently. Older
+# forge traces a pranked call like the script's own, so neither can be accepted.
 ZEUS_REQUIRE_MULTISIG_TOPIC=0x266451a6d1ed09ee208a1765cc40c5c930ef0afc8c58cdc702b9c939cdaf87d6
 ZEUS_VM_ADDRESS=0x7109709ecfa91a80626ff3989d68f67f5b1dd12d
 
@@ -207,6 +208,7 @@ reader_zeus() {
           | if $t.kind == "STATICCALL" then .
             elif ($t.kind == "CALL" and ($t.address | ascii_downcase) == $vm) then .
             elif $t.kind != "CALL" then error("the script makes a \($t.kind) (trace \($e.idx)); only calls as the multisig are supported")
+            elif (($t.caller // "" | ascii_downcase) == $script) then error("call at trace \($e.idx) is made by the script, not as the multisig \($safe); forge before 1.8.0 reports pranked calls this way, so zeus-traces needs forge 1.8.0 or later")
             elif (($t.caller // "" | ascii_downcase) != $safe) then error("call at trace \($e.idx) is not made by the multisig \($safe)")
             elif $t.success != true then error("call at trace \($e.idx) reverted; the Zeus CLI would silently drop it")
             elif ($isaddr | not) then error("malformed call target at trace \($e.idx)")

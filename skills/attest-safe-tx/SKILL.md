@@ -100,5 +100,6 @@ For a Zeus `MultisigBuilder` script, which writes no file, use
 `input_format = "zeus-traces"` in a `[[run]]` that sets `rpc_env` and `fork_block`
 and puts the `ZEUS_*` values it reads in `[run.env]`. Take those values and
 `multisend_address` from the user or the Zeus environment, never from the model.
+It needs forge 1.8.0 or later.
 A reverted call, a call the script makes as itself, or a second event fails the
 run; do not edit the claim to get around that. See `docs/producer-readers.md`.
