@@ -17,6 +17,7 @@ import {Vm, SafeTxLib} from "./SafeTx.sol";
 ///
 ///         Inputs come from env (set by attest.sh):
 ///           ATTEST_JSON                    path to the producer's JSON, under ./out
+///           ATTEST_OUT                     where to write the hashes, under ./out (optional; "" = out)
 ///           ATTEST_INPUT_FORMAT            explicit reader, or auto
 ///           ATTEST_INPUT_PROFILE           named producer/encoding profile
 ///           ATTEST_EXPECTED_SAFE_TX_HASH   the hash to assert against
@@ -68,7 +69,7 @@ contract AttestTest {
         if (b.safe == address(0)) b.safe = t.safe;
 
         // Publish the computed hash so the orchestrator can display and compare it.
-        vm.writeFile("out/solidity-safe-tx-hash.txt", vm.toString(computed));
+        vm.writeFile(_outFile("solidity-safe-tx-hash.txt"), vm.toString(computed));
 
         // A nested claim: the child Safe approves `computed` on the parent. The
         // approval is constructed here independently of the bash side rather than
@@ -84,7 +85,7 @@ contract AttestTest {
                 require(bytes(profile).length == 0 || keccak256(bytes(profile)) == keccak256("plain"), "unknown child_approval");
                 approval = SafeTxLib.approvalTx(b.safe, computed, child, childNonce, t.chainId, b.safeVersion);
             }
-            vm.writeFile("out/solidity-child-safe-tx-hash.txt", vm.toString(approval.hash()));
+            vm.writeFile(_outFile("solidity-child-safe-tx-hash.txt"), vm.toString(approval.hash()));
         }
 
         require(
@@ -93,6 +94,10 @@ contract AttestTest {
                 "solidity-derived Safe tx hash ", vm.toString(computed), " != expected ", vm.toString(expected)
             )
         );
+    }
+
+    function _outFile(string memory name) private view returns (string memory) {
+        return string.concat(vm.envOr("ATTEST_OUT", string("out")), "/", name);
     }
 
     function _assertClaimBindings(SafeTxLib.SafeTx memory t) private view {

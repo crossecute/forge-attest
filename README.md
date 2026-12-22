@@ -63,7 +63,7 @@ anyone reviewed.
 ./attest.sh --config my.toml      # a different claim
 ./attest.sh --require-live        # fail (don't skip) if the live check can't run
 ./attest.sh --json                # machine-readable verdict on stdout
-./attest.sh --keep                # keep the temp clone for inspection
+./attest.sh --keep                # keep the temp clone and out/run.*/ for inspection
 ./attest.sh --attest -- --ledger  # also sign off and submit it (see below)
 ```
 

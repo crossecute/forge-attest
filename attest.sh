@@ -90,7 +90,12 @@ forge_bin=$(type -P forge) || die "forge must be an executable on PATH"
 [[ "$forge_bin" == /* ]] || forge_bin="$PWD/$forge_bin"
 
 WORK="$(mktemp -d)"
-cleanup() { [[ "$KEEP" == 1 ]] && { warn "kept workdir: $WORK"; return; }; rm -rf "$WORK"; }
+# The Solidity cross-check can only reach files under ./out, and runs sharing one
+# checkout would read each other's there, so each run gets its own directory.
+mkdir -p "$SCRIPT_DIR/out"
+OUT_DIR="$(mktemp -d "$SCRIPT_DIR/out/run.XXXXXX")"
+OUT_REL="out/${OUT_DIR##*/}"
+cleanup() { [[ "$KEEP" == 1 ]] && { warn "kept workdir: $WORK and $OUT_DIR"; return; }; rm -rf "$WORK" "$OUT_DIR"; }
 trap cleanup EXIT
 
 # --- load config --------------------------------------------------------------
@@ -609,13 +614,13 @@ attest_claim() { # <claim index>
   # --- 5b. cross-check the Safe tx hash via Solidity (forge test) -------------
   # The Solidity side re-reads the *producer's* JSON, not the canonical form, so it
   # redoes the batch folding independently, so a bug in normalize.sh cannot hide.
-  # Claims run one at a time, so the fixed out/ paths are not shared.
+  # Claims run one at a time, so they can share the run's directory.
   step "Cross-checking Safe tx hash (Solidity)"
-  mkdir -p "$SCRIPT_DIR/out"
-  cp "$out_json" "$SCRIPT_DIR/out/producer-tx.json"
-  cp "$canonical" "$SCRIPT_DIR/out/canonical-safe-tx.json"
-  rm -f "$SCRIPT_DIR/out/solidity-safe-tx-hash.txt" "$SCRIPT_DIR/out/solidity-child-safe-tx-hash.txt"
-  if ATTEST_JSON="out/producer-tx.json" \
+  cp "$out_json" "$OUT_DIR/producer-tx.json"
+  cp "$canonical" "$OUT_DIR/canonical-safe-tx.json"
+  rm -f "$OUT_DIR/solidity-safe-tx-hash.txt" "$OUT_DIR/solidity-child-safe-tx-hash.txt"
+  if ATTEST_OUT="$OUT_REL" \
+     ATTEST_JSON="$OUT_REL/producer-tx.json" \
      ATTEST_INPUT_FORMAT="$input_format" \
      ATTEST_INPUT_PROFILE="$input_profile" \
      ATTEST_EXPECTED_SAFE_TX_HASH="${expected_hash:-$cast_hash}" \
@@ -634,7 +639,7 @@ attest_claim() { # <claim index>
      ATTEST_CHILD_NONCE="$child_nonce" \
      ATTEST_CHILD_APPROVAL="$child_approval" \
        "$forge_bin" test --root "$SCRIPT_DIR" --match-contract AttestTest -q >"$WORK/forge-test.log" 2>&1; then
-    sol_hash=$(lc "$(cat "$SCRIPT_DIR/out/solidity-safe-tx-hash.txt" 2>/dev/null || echo '')")
+    sol_hash=$(lc "$(cat "$OUT_DIR/solidity-safe-tx-hash.txt" 2>/dev/null || echo '')")
     printf '    safeTx   : %s\n' "${sol_hash:-<unavailable>}"
     # forge test exits 0 when no test matches (FOUNDRY_NO_MATCH_TEST set in the
     # environment, say), so only the written hash shows the check ran.
@@ -679,7 +684,7 @@ attest_claim() { # <claim index>
     printf '    approves : %s\n' "$cast_hash"
     printf '    signs    : %s\n' "$child_hash"
 
-    sol_child=$(lc "$(cat "$SCRIPT_DIR/out/solidity-child-safe-tx-hash.txt" 2>/dev/null || echo '')")
+    sol_child=$(lc "$(cat "$OUT_DIR/solidity-child-safe-tx-hash.txt" 2>/dev/null || echo '')")
     if [[ -z "$sol_child" ]]; then
       record_fail "Solidity did not produce a nested approval hash" "$i"
     elif [[ "$sol_child" != "$child_hash" ]]; then

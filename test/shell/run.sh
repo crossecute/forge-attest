@@ -614,6 +614,32 @@ if bash "$ROOT/attest.sh" --config "$TMP/e2e-hash-only.toml" >/dev/null 2>&1; th
   pass "pinning expected_safe_tx_hash alone is enough to attest"
 else fail "pinning expected_safe_tx_hash alone is enough to attest"; fi
 
+group "attest.sh: runs from one checkout do not share files"
+
+# Before the first run's cross-check, a stand-in forge does a whole second run, so
+# that the second run's files are the newest ones when the first is verified.
+mkdir -p "$TMP/overlap/bin"
+cat >"$TMP/overlap/bin/forge" <<'EOF'
+#!/usr/bin/env bash
+if [[ "$1" == test && -n "${OVERLAP_CONFIG:-}" ]]; then
+  config="$OVERLAP_CONFIG"; unset OVERLAP_CONFIG
+  bash "$OVERLAP_ROOT/attest.sh" --config "$config" --json >"$OVERLAP_VERDICT" 2>/dev/null
+fi
+exec "$REAL_FORGE" "$@"
+EOF
+chmod +x "$TMP/overlap/bin/forge"
+bash "$NORMALIZE" --input "$PRODUCER/out/batch.json" --safe "$SAFE" --nonce 8 >"$TMP/nonce8.json" 2>/dev/null
+write_config "$TMP/e2e-8.toml" "$(canonical_sha <"$TMP/nonce8.json")" "$(safe_tx_hash "$TMP/nonce8.json")"
+sed -i 's/^safe_nonce.*/safe_nonce   = "8"/' "$TMP/e2e-8.toml"
+run_dirs=$(compgen -G "$ROOT/out/run.*")
+real_forge=$(type -P forge)
+outer_out=$(PATH="$TMP/overlap/bin:$PATH" REAL_FORGE="$real_forge" OVERLAP_ROOT="$ROOT" \
+  OVERLAP_CONFIG="$TMP/e2e-8.toml" OVERLAP_VERDICT="$TMP/inner.json" \
+  bash "$ROOT/attest.sh" --config "$TMP/e2e.toml" --json 2>/dev/null)
+assert_eq "a run overlapped by another claim's run is ATTESTED" "$(jq -r .attested <<<"$outer_out")" "true"
+assert_eq "…as is the overlapping one" "$(jq -r .attested "$TMP/inner.json")" "true"
+assert_eq "…and neither leaves its directory behind" "$(compgen -G "$ROOT/out/run.*")" "$run_dirs"
+
 group "attest.sh: a Safe too old to derive fails its claim"
 
 jq '.safeVersion = "1.1.1"' "$FIX/safe-tx-single.json" >"$TMP/old-safe.json"
