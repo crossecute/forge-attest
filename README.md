@@ -26,7 +26,49 @@ live comparison.
 
 A claim in [`attest.toml`](attest.toml) names a producer repo, a pinned commit, the
 script it runs, and the exact outputs that commit must produce. Given one,
-`./attest.sh` runs five independent checks, each layered on the last:
+`./attest.sh` runs five independent checks, each layered on the last.
+The diagram follows a flat `attest.toml`, which holds one claim, with no child Safe.
+The table under it says what each check answers.
+
+```mermaid
+flowchart TD
+    claim["attest.toml<br/>pinned commit, script and hashes"]
+    run["Clone the producer at the pinned commit, then run its setup and Forge script"]
+    found{"Did this run produce the claimed output?"}
+
+    subgraph offline["Offline checks"]
+        json["Producer's JSON"]
+        fold["Canonical SafeTx"]
+        c1["1. Source integrity<br/>sha256 of the JSON equals its pin, if set"]
+        c2["2. Canonical integrity<br/>sha256 of the SafeTx equals its pin, if set"]
+        c3["3. Hash derivation (cast)<br/>safeTxHash equals its pin, if set"]
+        c4["4. Hash cross-check (Solidity)<br/>folds the JSON again; its hash equals check 3 and the pin, if set"]
+    end
+
+    queue[("Safe Transaction Service<br/>what is queued at the nonce")]
+    c5["5. Live integrity<br/>queued hash equals check 3"]
+    verdict{"Did anything fail, or is no expected hash pinned?"}
+    submitted(["ATTESTED<br/>the submitted Safe tx"])
+    derived(["ATTESTED<br/>the derived Safe tx<br/>(queue not checked)"])
+    failed(["NOT ATTESTED"])
+
+    claim --> run --> found
+    found -- "no" --> failed
+    found -- "yes" --> json
+    json --> c1
+    json -- "fold" --> fold
+    json --> c4
+    fold --> c2
+    fold --> c3
+    c3 -- "safeTxHash" --> c4
+    c3 -- "safeTxHash" --> c5
+    queue --> c5
+    offline --> verdict
+    c5 -- "matches, differs,<br/>or not checked" --> verdict
+    verdict -- "no, and the<br/>queue matches" --> submitted
+    verdict -- "yes" --> failed
+    verdict -- "no, and the queue<br/>was not checked" --> derived
+```
 
 | # | Check | Answers | How |
 |---|-------|---------|-----|
@@ -47,6 +89,23 @@ follows the deployer's live nonce, so Safe calldata that embeds it cannot be
 re-derived later. With them, each simulated transaction must also be the one the
 sender actually sent at that nonce (see [Deploying from an EOA
 first](docs/multi-run.md#deploying-from-an-eoa-first)).
+
+Check 5 has three results:
+
+- **Matches:** the only transaction queued at the nonce has the hash from check 3,
+  and a [trusted service](#which-service-is-believed) reports it.
+- **Differs:** another hash is queued there, or several transactions are. This
+  always fails.
+- **Not checked:** `safe_network`, `safe_address` or `safe_nonce` is blank, nothing
+  is queued, or the service is unreachable or not trusted. This is a warning, and a
+  failure under `--require-live` or `--attest`. A claim with `live = false` skips
+  the check and does not fail, even under `--require-live`.
+
+A failed check does not stop the others, so one run reports every mismatch. Two
+things do stop them: a claimed output this run did not produce, and a `safeTxHash`
+that check 3 cannot derive, which leaves checks 4 and 5 nothing to compare. An
+error before a verdict, such as a commit that is not in the producer repo or JSON
+that cannot be folded, ends the run with exit code `1`.
 
 If all active checks pass, the Safe tx is provably the script's output. The verdict
 calls it the submitted or queued transaction only when the live check read it from a
