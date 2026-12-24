@@ -228,66 +228,6 @@ every pipeline using this action, and everyone downstream trusts that step's out
 Pins also go stale and miss security fixes, so
 [`.github/dependabot.yml`](.github/dependabot.yml) proposes SHA bumps for review.
 
-## Supported producer formats
-
-`forge-attest` reads the JSON shapes below. It detects the format automatically,
-or you name it with `input_format`. Some shapes have more than one supported
-variant. `input_profile` selects the variant and is never inferred, so name the
-format and the profile together. Package names or version metadata alone do not
-establish compatibility.
-
-| `input_format` | Detected when the root… | `input_profile` | Claim must supply, to derive the hash |
-|----------------|-------------------------|-----------------|---------------------------------------|
-| `safe-tx` | is an object with `to` and any Safe field (`safe`, `chainId`, `nonce`, …) | none | nothing |
-| `safe-eip712` | has `types`, `domain`, `message` or `primaryType` | `safe` (default), `safe-utils` | nothing |
-| `safe-service` | has `contractTransactionHash` or `safeTxHash` | `safe` (default), `safe-utils` | `chain_id` if the file omits it; with `safe-utils`, also `safe_address` |
-| `call` | is an object with `to` and no Safe field | none | `safe_address`, `safe_nonce`, `chain_id` |
-| `tx-builder` | is an object with a `transactions` array | `static-v1` for decoded calls | `safe_address` and `safe_nonce`, and `chain_id` if the file omits it |
-| `tx-array` | is a bare array | none | `safe_address`, `safe_nonce`, `chain_id` |
-| `zeus-traces` | never detected; name it | none | `safe_nonce`, and `multisend_address` for several calls |
-
-Typed-data and service files carry no Safe version, so it comes from the claim's
-`safe_version` and defaults to `1.3.0`. Set `input_format` and `input_profile` on a
-claim, or once for a run in `[run.defaults]`. A claim can set either to `""` to
-clear the default.
-
-Every format folds into the same canonical `SafeTx`. The same transaction read
-from any of them has the same canonical `sha256`, `safeTxHash` and on-chain cost,
-so changing a producer's output format does not change what you pin. Only the raw
-`expected_output_sha256` depends on the file's bytes.
-
-File-based inputs must be written by the producer's script during the run. With
-`capture = "safe-utils"`, the input is instead the request intercepted during
-that run; with `zeus-traces`, it is the run's traces. A copy committed in the
-producer repo does not count. To see what a file
-folds into before you pin anything, run the normaliser on it (it needs `cast`):
-
-```bash
-./lib/normalize.sh --input batch.json --safe 0x<safe> --nonce <n> --summary
-```
-
-A batch or a `call` is not yet a transaction: `safe_address` and `safe_nonce` are
-inputs to its hash, so the same file on another Safe or at another nonce does not
-match a pin.
-
-[`docs/producer-readers.md`](docs/producer-readers.md) describes each format and
-profile, how batches are folded, and what is refused on purpose.
-
-### Capturing safe-utils proposals without changing the producer
-
-Set `capture = "safe-utils"` on a run to attest a script that posts its proposal to
-the Safe Transaction Service and writes no file. See
-[how capture works and its limits](docs/producer-readers.md#capturing-safe-utils-proposals-without-changing-the-producer)
-and [`attest.capture.example.toml`](attest.capture.example.toml).
-
-## Nested Safes
-
-A Safe that owns another Safe approves on-chain, by calling
-`parent.approveHash(h)` in a transaction of its own. Add `child_safe` and
-`child_nonce` to a claim, and `forge-attest` constructs that approval in bash and in
-Solidity and reports the hash the child's owners sign. See
-[`docs/nested-safes.md`](docs/nested-safes.md).
-
 ## Pointing it at your own repo
 
 Edit `attest.toml`:
@@ -327,6 +267,52 @@ accepts them without attesting them:
 ```toml
 unclaimed = ["out/other.json"]
 ```
+
+## Supported producer formats
+
+`forge-attest` reads these JSON shapes. It detects all but the last, or you name one
+with `input_format`:
+
+- `safe-tx`: a complete Safe transaction as one flat object
+- `safe-eip712`: the Safe EIP-712 typed data a signer is asked to sign
+- `safe-service`: an exported Safe Transaction Service request
+- `call`: one call, with no Safe fields
+- `tx-builder`: a Safe{Wallet} Transaction Builder batch
+- `tx-array`: a bare array of calls
+- `zeus-traces`: the traces of a Zeus `MultisigBuilder` script
+
+[`docs/producer-readers.md`](docs/producer-readers.md) describes each format and its
+[profiles](docs/producer-readers.md#formats-and-profiles), what the claim must supply,
+how batches are folded, and what is refused on purpose.
+
+File-based inputs must be written by the producer's script during the run. With
+`capture = "safe-utils"`, the input is instead the request intercepted during
+that run; with `zeus-traces`, it is the run's traces. A copy committed in the
+producer repo does not count. To see what a file
+folds into before you pin anything, run the normaliser on it (it needs `cast`):
+
+```bash
+./lib/normalize.sh --input batch.json --safe 0x<safe> --nonce <n> --summary
+```
+
+A batch or a `call` is not yet a transaction: `safe_address` and `safe_nonce` are
+inputs to its hash, so the same file on another Safe or at another nonce does not
+match a pin.
+
+### Capturing safe-utils proposals without changing the producer
+
+Set `capture = "safe-utils"` on a run to attest a script that posts its proposal to
+the Safe Transaction Service and writes no file. See
+[how capture works and its limits](docs/producer-readers.md#capturing-safe-utils-proposals-without-changing-the-producer)
+and [`attest.capture.example.toml`](attest.capture.example.toml).
+
+## Nested Safes
+
+A Safe that owns another Safe approves on-chain, by calling
+`parent.approveHash(h)` in a transaction of its own. Add `child_safe` and
+`child_nonce` to a claim, and `forge-attest` constructs that approval in bash and in
+Solidity and reports the hash the child's owners sign. See
+[`docs/nested-safes.md`](docs/nested-safes.md).
 
 ## Several transactions from one producer
 
