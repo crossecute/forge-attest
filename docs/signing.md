@@ -95,6 +95,6 @@ The owner types the producer repository and commit they reviewed. The SDK refuse
 names another, runs this repository's `attest.sh --json` on that `attest.toml` at the commit it
 pins, refuses to continue unless exactly one attested claim matches the bundle's Safe, nonce,
 chain and `safeTxHash`, then shows the notice and signs through the Safe Queue Service. See the
-SDK's [Safe Queue guide](https://github.com/crossecute/sdk/blob/main/docs/usage.md#propose-confirm-and-export-through-safe-queue).
+SDK's [Safe Queue guide](https://github.com/crossecute/sdk/blob/main/docs/forge-attest.md#propose-confirm-and-export-through-safe-queue).
 Other Crossecute transactions, such as a plain-mode plan or an authority relay, sign with
 `attest.sh --attest` as usual.
