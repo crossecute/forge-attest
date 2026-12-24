@@ -12,13 +12,14 @@ from Solidity and `test/shell/run.sh` from bash; both assert the same hashes.
 | `tx-builder-frax-optimism-restamped.json` | `tx-builder` | The *same* batch with a different `createdAt` and `meta`, reordered keys, lowercased addresses, uppercased hex, and numbers where the original had quoted strings. Must normalise to identical bytes. |
 | `tx-builder-single.json` | `tx-builder` | A one-transaction batch with `"data": null`, a plain ETH transfer. Exercises the "do not wrap a single transaction" path. |
 | `tx-builder-self-binding.json` | `tx-builder` | A batch that names its own Safe via `meta.createdFromSafeAddress`, so no `--safe` is needed. Also covers a config Safe that contradicts the file. |
-| `tx-builder-etherfi-binding.json` | `tx-builder` | Synthetic batch using the existing self-binding fixture's calls with ether.fi's `chainId`, `safeAddress`, `meta.txBuilderVersion` and `transactions` envelope. Tests absent, agreeing and conflicting config bindings. |
+| `tx-builder-etherfi-binding.json` | `tx-builder` | Synthetic batch using the self-binding fixture's calls with ether.fi's `chainId`, `safeAddress`, `meta.txBuilderVersion` and `transactions` envelope. Tests absent, agreeing and conflicting config bindings. |
 | `tx-builder-zksync-era.json` | `tx-builder` | The Frax batch re-pointed at chain 324, where the canonical MultiSendCallOnly is not what Safe{Wallet} uses. Must be **refused** unless `multisend_address` is named. |
 | `tx-array.json` | `tx-array` | A bare array with no envelope, so `chainId` has to come from config. |
 | `tx-builder-contract-method.json` | `tx-builder` | A UI export describing a call as `contractMethod` + inputs with null `data`. Must be **rejected** by the ordinary reader; descriptor encoding requires the explicit static-v1 profile. |
 | `nested-preimage-parent.json` | canonical `SafeTx` | The Aave v4 Risk Council transaction at Safe nonce 447 (`0x47c7…0fA8`, Ethereum, executed in block 26337526, `safeTxHash` `0x0ea9a8fe…8e4`) in `forge-attest`'s canonical form. |
 | `nested-preimage-child-205.hex` | calldata | The calldata of the approval Safe `0xb291…Afef` executed at its nonce 205 for that transaction, from the Safe Transaction Service on 2026-11-06 (`safeTxHash` `0xcce0f737…07cb`). No trailing newline. `child_approval = "preimage-suffix"` must rebuild it exactly. |
 | `tx-builder-entry-bindings.json` | `tx-builder` | A one-call batch shaped like Hyperlane's builder output: every entry carries the SafeTx gas, token, refund and `nonce` fields at their placeholder values. Must hash like `tx-builder-single.json`; any other value in those fields is **rejected**. |
+| `tx-builder-bad-hex.json` | `tx-builder` | A batch whose calldata is not valid hex. Must be **rejected**. |
 | `tx-builder-delegatecall.json` | `tx-builder` | A batch with an inner `operation: 1`. Must be **rejected** under MultiSendCallOnly and accepted with an explicit `--multisend`. |
 
 ## Provenance of `tx-builder-frax-optimism.json`
@@ -43,7 +44,7 @@ config has to supply.
 schema constructed by [Base](https://github.com/base/contracts/blob/eaa7729b0a23cfe7570386e3a1c4ebefa8212c41/scripts/universal/MultisigScript.sol#L807-L839).
 `safe-eip712-safe-utils.json` removes only `types.EIP712Domain`, following the
 [pinned safe-utils writer](https://github.com/Recon-Fuzz/safe-utils/blob/637e04202bb9bb879803f6b42137e2d5d035fbe0/src/Safe.sol).
-Both are synthetic representations of the existing pinned transaction, not
+Both are synthetic representations of the same pinned transaction, not
 production exports. Their identical canonical hash is pinned independently in
 `Eip712Reader.t.sol`; the shell suite also checks byte equality with the original.
 

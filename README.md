@@ -26,7 +26,7 @@ live comparison.
 
 A claim in [`attest.toml`](attest.toml) names a producer repo, a pinned commit, the
 script it runs, and the exact outputs that commit must produce. Given one,
-`./attest.sh` runs five independent checks, each layered on the last.
+`./attest.sh` runs five checks.
 The diagram follows a flat `attest.toml`, which holds one claim, with no child Safe.
 The table under it says what each check answers.
 
@@ -127,8 +127,9 @@ anyone reviewed.
 ./attest.sh --attest -- --ledger  # also sign off and submit it (see below)
 ```
 
-Requirements: `git`, `foundry` (`forge` + `cast`), `jq`, `sha256sum`, `bash`, and
-`curl` for `--attest`. A `zeus-traces` claim needs forge 1.8.0 or later.
+Requirements: `git`, `foundry` (`forge` + `cast`), `jq`, `sha256sum` and `bash`. The
+live check also needs `curl` and `chisel` (part of `foundry`), and `--attest` needs
+`curl`. A `zeus-traces` claim needs forge 1.8.0 or later.
 
 Exit code is the verdict: `0` attested, `1` not.
 
@@ -285,7 +286,8 @@ with `input_format`:
 [profiles](docs/producer-readers.md#formats-and-profiles), what the claim must supply,
 how batches are folded, and what is refused on purpose.
 
-File-based inputs must be written by the producer's script during the run. With
+File-based inputs must be written during the run, by the producer's script or, for
+the first run, by `producer_setup`. With
 `capture = "safe-utils"`, the input is instead the request intercepted during
 that run; with `zeus-traces`, it is the run's traces. A copy committed in the
 producer repo does not count. To see what a file
@@ -367,9 +369,10 @@ fork pull requests.
 
 ## Trust anchor
 
-You do not have to trust `forge-attest`. Every hash is derived three ways from
-inputs you pin: with `cast`, in Solidity, and live with `safe-tx-hashes-util`. The
-two offline implementations fold batches independently rather than sharing code.
+You do not have to trust `forge-attest`. It derives the `safeTxHash` twice from
+inputs you pin, with `cast` and in Solidity, and those two implementations fold
+batches independently rather than sharing code. When the live check runs,
+`safe-tx-hashes-util` derives the queued transaction's hash as a third.
 
 ## Tests
 
@@ -382,8 +385,8 @@ bash test/shell/readers.sh   # only the typed-data, service and decoded-builder 
 bash test/shell/capture.sh   # native FFI proposal capture and completeness
 ```
 
-The shell suite starts two local `anvil` chains for the multi-chain tests, and
-uses `script(1)` to check the table's terminal output.
+The shell suite starts local `anvil` chains, and uses `script(1)` to check the
+table's terminal output.
 
 `test/fixtures/` holds one file per supported shape, including a real
 `SafeTxHelper`-generated batch from FraxFinance's `frax-oft-upgradeable`. See
