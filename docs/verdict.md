@@ -56,7 +56,7 @@ producer](multi-run.md)) gets a different document:
 }
 ```
 
-Each claim carries its own verdict and failures. The top-level `failures` lists
+Each claim carries its own verdict, `hashes.safe_tx_live` and failures. The top-level `failures` lists
 them all, each prefixed with the claim's `output_path`, plus any failure of a run
 itself. A run's `sender_transactions` lists what it simulated from pinned senders,
 each with its `from`, `nonce`, `contract` and on-chain `state`. A flat claim's

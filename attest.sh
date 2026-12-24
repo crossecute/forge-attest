@@ -1133,17 +1133,25 @@ jq -n \
 
 echo
 if [[ ${#FAILURES[@]} -eq 0 ]]; then
+  # Only a queued hash that was read and matched says anything about the queue.
+  n_unchecked=0 unchecked=""
+  for (( i = 0; i < n_claims; i++ )); do
+    [[ -n "${R_LIVE[i]}" ]] || n_unchecked=$((n_unchecked + 1))
+  done
+  if (( n_unchecked == n_claims )); then unchecked=" (queue not checked)"
+  elif (( n_unchecked > 0 )); then unchecked=" (queue not checked for $n_unchecked of $n_claims)"; fi
   if [[ "$layout" == flat ]]; then
-    # Only a queued hash that was read and matched says anything about the queue.
-    subject="the submitted Safe tx" unchecked=""
-    [[ -n "${R_LIVE[0]}" ]] || { subject="the derived Safe tx" unchecked=" (queue not checked)"; }
+    subject="the submitted Safe tx"
+    [[ -z "$unchecked" ]] || subject="the derived Safe tx"
     printf '%s%s ATTESTED %s %s is exactly the output of %s@%s%s\n' \
       "$C_BOLD" "$C_GREEN" "$C_RESET" "$subject" "$(run_cfg 0 script)" "${producer_commit:0:12}" "$unchecked"
   else
-    printf '%s%s ATTESTED %s all %d Safe txs are exactly the outputs of %s@%s\n' \
-      "$C_BOLD" "$C_GREEN" "$C_RESET" "$n_claims" "$producer_repo" "${producer_commit:0:12}"
+    printf '%s%s ATTESTED %s all %d Safe txs are exactly the outputs of %s@%s%s\n' \
+      "$C_BOLD" "$C_GREEN" "$C_RESET" "$n_claims" "$producer_repo" "${producer_commit:0:12}" "$unchecked"
     for (( i = 0; i < n_claims; i++ )); do
-      printf '    %-40s %s\n' "$(cfg "$i" output_path)" "${R_HASH[i]}"
+      unchecked=""
+      [[ -n "${R_LIVE[i]}" ]] || unchecked=" (queue not checked)"
+      printf '    %-40s %s%s\n' "$(cfg "$i" output_path)" "${R_HASH[i]}" "$unchecked"
     done
   fi
   for (( i = 0; i < n_claims; i++ )); do
