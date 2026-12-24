@@ -64,12 +64,12 @@ request shapes. `safe-service-safe-utils.json` additionally omits the Safe and
 zero gas/refund addresses, matching the pinned
 [safe-utils writer](https://github.com/Recon-Fuzz/safe-utils/blob/637e04202bb9bb879803f6b42137e2d5d035fbe0/src/Safe.sol#L691-L702).
 These are not production proposals or real signatures. Both must reproduce the
-existing pinned hash with the correct claim bindings. Negative mutations retain
+pinned hash with the correct claim bindings. Negative mutations retain
 valid chain/Safe bindings so a missing binding cannot mask a hash/schema bug.
 
 ## Decoded builder fixtures
 
-`tx-builder-decoded.json` is a synthetic decoded representation of the existing
+`tx-builder-decoded.json` is a synthetic decoded representation of the
 pinned transfer. It follows [EthStrat's writer](https://github.com/ethstrat/contracts/blob/e5a725c182aab8b3f34e58810a636948d85ed565/script/lib/SafeBatchLib.sol),
 including `internalType` and the producer-reported `txBuilderVersion = "2.0.1"`.
 That metadata is not an app version compatibility guarantee.
