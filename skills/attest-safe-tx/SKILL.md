@@ -10,8 +10,8 @@ allowed-tools: [Read, Glob, Grep, Write, Edit, Bash]
 Request: $ARGUMENTS
 
 `${CLAUDE_PLUGIN_ROOT}` is the forge-attest checkout. Its `README.md` and `docs/`
-document every claim field and check; read the "Pointing it at your own repo" and "Threat
-model" sections before writing a claim.
+document every claim field and check; read the README's "Pointing it at your own repo"
+section and `docs/threat-model.md` before writing a claim.
 
 ## Rules
 

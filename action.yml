@@ -7,7 +7,7 @@ author: crossecute
 # config can execute code on the runner. That is fine behind review, and fine for
 # fork PRs on the standard `pull_request` trigger (read-only token, no secrets).
 # Do not run it from `pull_request_target`, which would combine that execution
-# with the base repo's secrets and a writable token. See README → Threat model.
+# with the base repo's secrets and a writable token. See docs/threat-model.md.
 
 branding:
   icon: shield
