@@ -26,7 +26,7 @@ establish compatibility.
 | `safe-eip712` | has `types`, `domain`, `message` or `primaryType` | `safe` (default), `safe-utils` | nothing |
 | `safe-service` | has `contractTransactionHash` or `safeTxHash` | `safe` (default), `safe-utils` | `chain_id` if the file omits it; with `safe-utils`, also `safe_address` |
 | `call` | is an object with `to` and no Safe field | none | `safe_address`, `safe_nonce`, `chain_id` |
-| `tx-builder` | is an object with a `transactions` array | `static-v1` for decoded calls | `safe_address` and `safe_nonce`, and `chain_id` if the file omits it |
+| `tx-builder` | is an object with a `transactions` array | `static-v1` for decoded calls | `safe_nonce`, and `safe_address` and `chain_id` if the file omits them |
 | `tx-array` | is a bare array | none | `safe_address`, `safe_nonce`, `chain_id` |
 | `zeus-traces` | never detected; name it | none | `safe_nonce`, and `multisend_address` for several calls |
 
@@ -121,7 +121,7 @@ canonical decimal strings for integers, especially values above
 `9007199254740991`; larger JSON numbers are refused before jq can round them into
 a reviewed transaction. Values must fit uint256, operations must be 0 or 1,
 and Safe and chain must be nonzero. Input size is limited to 1 MiB. These limits
-apply to the new reader, not legacy batch file sizes.
+do not apply to an ordinary batch file.
 
 The producer must write the full JSON envelope during the reviewed run. Base's
 printed hex bytes, console markers, `DataToSign` event, hash-only `0x1901` data,
@@ -129,16 +129,13 @@ and task validation wrappers need separate capture/extraction support. A checked
 export does not satisfy output provenance. No producer export hook or live
 service request is run by this reader.
 
-The canonical SafeTx and verdict schemas are unchanged. Equivalent typed and flat
-transactions retain identical canonical bytes and hashes, with no on-chain data
-or gas-cost change. The extra schema exists only in the off-chain source file.
 The shell validates against the same type definitions used for signing; Solidity
 validates the raw source independently with its own type definitions and hashes.
 
 Run `forge test` and `bash test/shell/readers.sh` for unit, rejection,
 cross-derivation, reproduction, signing preview and test-key signing checks.
-`./test/shell/run.sh` includes the reader checks alongside the existing regression
-suite. The signing tests use a stub service and never send a real proposal.
+`./test/shell/run.sh` includes the reader checks. The signing tests use a stub
+service and never send a real proposal.
 
 See the [fixture](../test/fixtures/safe-eip712.json).
 
@@ -381,11 +378,9 @@ Opt in with the `static-v1` profile, and `forge-attest` encodes the calls itself
 }
 ```
 
-Enable the decoded reader through the existing batch format and an explicit
-profile. `input_format = "auto"` also works when `input_profile` is supplied;
+Enable the decoded reader with the batch format and an explicit profile.
+`input_format = "auto"` also works when `input_profile` is supplied;
 `input_format = "tx-builder-decoded"` is an explicit alias for the same reader.
-Without this profile the existing batch reader still refuses null calldata with
-a method descriptor.
 
 ```toml
 input_format = "tx-builder"

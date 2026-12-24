@@ -51,8 +51,10 @@ the [table in the README](../README.md#how-it-proves-it).
   evaluates or prints is checked against its expected shape first (a decimal
   nonce, a 32-byte hash), and error bodies are printed as plain ASCII, so a
   response cannot run commands or rewrite what the terminal shows.
-- The four offline checks need no network at all beyond cloning the pinned
-  producer commit, whose SHA is verified after checkout.
+- The four offline checks compare local files and hashes. The run before them can
+  use the network: to clone the pinned producer commit, whose SHA is verified after
+  checkout, for whatever `producer_setup` fetches, and for the RPC of a run with
+  `rpc_env`.
 - A `zeus-traces` claim trusts the `ZEUS_*` values pinned in `[run.env]` for which
   contracts the script calls, and the RPC's state at `fork_block` for which of its
   calls succeed. Review both as you would calldata.

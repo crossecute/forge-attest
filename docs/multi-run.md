@@ -23,9 +23,8 @@ expected_safe_tx_hash     = "0x<safeTxHash>"
 ```
 
 A claim takes the same keys as a
-[flat claim](../README.md#pointing-it-at-your-own-repo), plus `live`, `safe_ui_prefix` and
-`safe_tx_service_url`. A run takes `script`, `rpc_env`, `fork_block`, `senders` and
-`unclaimed`.
+[flat claim](../README.md#pointing-it-at-your-own-repo). A run takes `script`,
+`rpc_env`, `fork_block`, `sig`, `capture`, `senders` and `unclaimed`.
 [`attest.runs.example.toml`](../attest.runs.example.toml) is a commented example of
 each kind of run.
 
