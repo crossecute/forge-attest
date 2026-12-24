@@ -108,7 +108,8 @@ What changes with several claims:
 - `live = false` marks a claim whose chain has no Transaction Service in the
   table. Its live check is skipped as a reviewed exception, also under
   `--require-live`.
-- The run is `ATTESTED` only if every claim is.
+- The run is `ATTESTED` only if every claim is. The verdict line and the job summary
+  say how many claims were not checked against their queues, and mark each one.
 
 A producer whose output depends on chain state reproduces only while that state
 holds. A claim for an upgrade that checks its own preconditions, for example,

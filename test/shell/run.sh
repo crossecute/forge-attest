@@ -1215,7 +1215,8 @@ assert_contains "…asking for them" "$(cat "$TMP/gate.err")" "after --, e.g. --
 group "attest.sh: the live check reads one queued transaction"
 
 # A stand-in for the curl that safe_hashes.sh calls: the Safe's version, and
-# $LIVE/queue.<safe>.json, or else $LIVE/queue.json, for its queue at a nonce.
+# $LIVE/queue.<safe>.json, $LIVE/queue.nonce-<nonce>.json, or else
+# $LIVE/queue.json, for its queue at a nonce.
 # Each URL asked for is logged in $LIVE/log.
 LIVE="$TMP/live"
 mkdir -p "$LIVE/bin"
@@ -1225,7 +1226,10 @@ echo "${@: -1}" >>"$LIVE/log"
 case "${@: -1}" in
   */multisig-transactions/*)
     safe=$(grep -oiE '0x[0-9a-f]{40}' <<<"${@: -1}" | head -1)
-    if [[ -f "$LIVE/queue.${safe,,}.json" ]]; then cat "$LIVE/queue.${safe,,}.json"; else cat "$LIVE/queue.json"; fi ;;
+    nonce=$(sed -nE 's/.*[?&]nonce=([0-9]+).*/\1/p' <<<"${@: -1}")
+    for q in "queue.${safe,,}.json" "queue.nonce-$nonce.json" queue.json; do
+      [[ ! -f "$LIVE/$q" ]] || { cat "$LIVE/$q"; break; }
+    done ;;
   */api/v1/safes/*) echo '{"version":"1.3.0"}' ;;
   *) exit 22 ;;
 esac
@@ -1622,6 +1626,46 @@ assert_eq "…linking each to its Safe{Wallet} page" "$(jq -r '.claims[0].url' <
   "https://app.safe.global/transactions/tx?safe=oeth:$SAFE_CS&id=multisig_${SAFE_CS}_$HASH10"
 assert_eq "…with the chain's own prefix" "$(jq -r '.claims[1].url' <<<"$multi_out" | sed -E 's/.*safe=([a-z0-9]+):.*/\1/')" "base"
 
+# The verdict says which transactions were never compared with a queue.
+MULTI_VERDICT="ATTESTED  all 2 Safe txs are exactly the outputs of file://$MULTI@${MULTI_COMMIT:0:12}"
+claim_line() { grep -E "^    $1 " "$TMP/multi.err" | tail -1; } # <output_path> -> its line under the verdict
+multi_summary() { # -> the job summary, without the report it embeds
+  printf '%s' "$multi_out" >"$TMP/multi-verdict.json"
+  bash "$ROOT/lib/summary.sh" "$TMP/multi-verdict.json" "$TMP/multi.err" | sed '/^<details>/,$d'
+}
+assert_eq "…and saying no queue was checked" "$(grep -F ' ATTESTED ' "$TMP/multi.err")" " $MULTI_VERDICT (queue not checked)"
+assert_contains "…also in the summary" "$(multi_summary)" "pinned script. The queue was not checked."
+
+for output in 10:3 8453:5; do
+  pin "$MULTI/out/tx-${output%:*}.json" "${output#*:}" >/dev/null
+  live_tx "$TMP/pin.json" | live_queue "queue.nonce-${output#*:}.json"
+done
+multi_live() { # <claim8453 keys...> -> verdict in $multi_out, report in $TMP/multi.err
+  { multi_head Multi
+    printf '[run.defaults]\ninput_format = "tx-builder"\nsafe_version = "1.3.0"\n'
+    claim10; claim8453 "$@"
+  } >"$TMP/multi-live.toml"
+  multi_out=$(PATH="$LIVE/bin:$PATH" LIVE="$LIVE" \
+    bash "$ROOT/attest.sh" --config "$TMP/multi-live.toml" --json --require-live 2>"$TMP/multi.err")
+}
+multi_live 'live = false'
+assert_eq "one claim checked against its queue and one not is ATTESTED" \
+  "$(jq -r '[.attested, .claims[].hashes.safe_tx_live] | join(" ")' <<<"$multi_out")" "true $HASH10 "
+assert_eq "…saying how many were not checked" "$(grep -F ' ATTESTED ' "$TMP/multi.err")" \
+  " $MULTI_VERDICT (queue not checked for 1 of 2)"
+assert_contains "…and which" "$(claim_line out/tx-8453.json)" "$HASH8453 (queue not checked)"
+assert_eq "…leaving the other unmarked" "$(claim_line out/tx-10.json | awk '{$1=$1} 1')" "out/tx-10.json $HASH10"
+assert_contains "…also in the summary" "$(multi_summary)" "The queue was not checked for 1 of 2."
+assert_contains "…marking its row" "$(multi_summary | grep -F '| `out/tx-8453.json` |')" "| ✅ queue not checked |"
+
+multi_live
+assert_eq "claims all checked against their queues are ATTESTED" \
+  "$(jq -r '[.attested, .claims[].hashes.safe_tx_live] | join(" ")' <<<"$multi_out")" "true $HASH10 $HASH8453"
+assert_eq "…with no queue caveat" "$(grep -F ' ATTESTED ' "$TMP/multi.err")" " $MULTI_VERDICT"
+if grep -qF 'queue' <<<"$(multi_summary)"; then fail "…nor one in the summary"
+else pass "…nor one in the summary"; fi
+rm -f "$LIVE"/queue.nonce-*.json
+
 # An output nobody claims is a transaction that could be produced and then left
 # out of review, so it fails the run unless it is set aside by name.
 { multi_head Multi; claim10 'live = false'; } >"$TMP/multi-one.toml"
@@ -1992,9 +2036,9 @@ assert_contains "…so the report's lines stay inside it" "$summary" $'``````\n#
 H64=0x$(printf 'ab%.0s' {1..32})
 jq -n --arg h "$H64" --arg safe "$SAFE" '{attested: true, layout: "runs",
   producer: {repo: "r", commit: "0123456789abcdef"}, failures: [], claims: [
-  {output_path: "out/a.json", chain_id: "10", safe: {address: $safe, nonce: "3"}, hashes: {safe_tx: $h},
+  {output_path: "out/a.json", chain_id: "10", safe: {address: $safe, nonce: "3"}, hashes: {safe_tx: $h, safe_tx_live: $h},
    url: "https://app.safe.global/transactions/tx?safe=oeth:\($safe)&id=multisig_\($safe)_\($h)", attested: true, nested: null},
-  {output_path: "out/b.json", chain_id: "8453", safe: {address: $safe, nonce: "5"}, hashes: {safe_tx: $h},
+  {output_path: "out/b.json", chain_id: "8453", safe: {address: $safe, nonce: "5"}, hashes: {safe_tx: $h, safe_tx_live: $h},
    url: "javascript:alert(1)", attested: true, nested: null}]}' >"$TMP/verdict-runs.json"
 runs_summary=$(bash "$ROOT/lib/summary.sh" "$TMP/verdict-runs.json" "$TMP/report.log")
 assert_contains "a multi-claim summary has a row per claim, linking its Safe{Wallet} page" "$runs_summary" \

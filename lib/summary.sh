@@ -23,7 +23,11 @@ if [[ "$(v '.attested')" == "true" ]]; then
   echo "### ✅ ATTESTED"
   echo
   if [[ "$(v '.layout // "flat"')" == runs ]]; then
-    echo "Every claimed Safe transaction is exactly the output of the pinned script."
+    v '([.claims[] | select((.hashes.safe_tx_live // "") == "")] | length) as $unchecked
+      | "Every claimed Safe transaction is exactly the output of the pinned script." +
+        (if $unchecked == 0 then ""
+         elif $unchecked == (.claims | length) then " The queue was not checked."
+         else " The queue was not checked for \($unchecked) of \(.claims | length)." end)'
   elif [[ "$(v '.hashes.safe_tx_live // ""')" != "" ]]; then
     echo "The queued Safe transaction is exactly the output of the pinned script."
   else
@@ -48,7 +52,7 @@ if [[ "$(v '.layout // "flat"')" == runs ]]; then
       "| `\(.output_path | code)` | \(.chain_id | text) | `\(.safe.address | code)` @ \(.safe.nonce | text) | " +
       (if (.url | test("^https://app\\.safe\\.global/transactions/tx\\?safe=[a-z0-9-]+:0x[0-9a-fA-F]{40}&id=multisig_0x[0-9a-fA-F]{40}_0x[0-9a-f]{64}$"))
        then "[`\(.hashes.safe_tx | code)`](\(.url))" else "`\(.hashes.safe_tx | code)`" end) +
-      " | \(if .attested then "✅" else "❌" end) |")
+      " | \(if .attested then "✅" else "❌" end)\(if (.hashes.safe_tx_live // "") == "" then " queue not checked" else "" end) |")
   '
   v '.claims[] | select(.nested != null) |
     "", "Nested (`\(.output_path | code)`): the child Safe `\(.nested.safe | code)` signs `\(.nested.safe_tx | code)` at nonce \(.nested.nonce | text)."'
