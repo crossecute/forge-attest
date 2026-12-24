@@ -64,7 +64,7 @@ refund_receiver = "0x0000000000000000000000000000000000000000"
 #                           producer commit is: upgrade Foundry and the output
 #                           bytes can move, failing the run with nothing naming
 #                           the cause. Leave blank to record the version without
-#                           enforcing it; set it (e.g. "1.7.1-stable", matching
+#                           enforcing it; set it (e.g. "1.8.1", matching
 #                           `forge --version`) to make the toolchain part of the
 #                           claim. The verdict always reports what actually ran.
 expected_forge_version    = ""

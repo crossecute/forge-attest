@@ -508,8 +508,7 @@ expected_safe_tx_hash     = "0x9e338be37a1756a80652767968a61be506fce16a0cbbec8d7
 What the claim and the run must provide:
 
 - Forge 1.8.0 or later. Older forge traces a call made under `vm.startPrank` as
-  the script's own, so the run fails. The Action installs 1.7.1 by default: set
-  its `foundry-version` input to `v1.8.0` or later.
+  the script's own, so the run fails. The Action's default is new enough.
 - `fork_block` and `rpc_env`. The Zeus CLI keeps only calls that succeed, so a call
   that reverts at another block would drop out of the batch without a message. A
   claim without them is refused when the config is read.

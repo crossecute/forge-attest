@@ -12,7 +12,7 @@
 producer_repo   = "https://github.com/you/your-ops-repo"
 producer_commit = "<40-hex commit sha>"
 producer_setup  = "forge install"
-expected_forge_version = "1.7.1-stable"
+expected_forge_version = "1.8.1"
 
 # A script that builds for whichever chain --rpc-url names: one run per chain.
 # rpc_env names the variable holding the RPC URL; the URL itself is never written
