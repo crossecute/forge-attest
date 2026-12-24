@@ -25,8 +25,8 @@ that lets an input it treats as untrusted affect more than the verdict. The
 untrusted inputs are the producer's output, Safe Transaction Service responses, and
 the claim file when a fork pull request controls it.
 
-Out of scope, because they are the design (see the README's
-[Threat model](README.md#threat-model)):
+Out of scope, because they are the design (see the
+[threat model](docs/threat-model.md)):
 
 - `producer_setup` and the producer's Forge script run as code. Whoever can edit
   the claim or the producer repo can run code on the machine doing the check.

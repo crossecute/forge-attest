@@ -114,7 +114,7 @@ Include it in the comment. If you could not write or run one, say so.
 ## After those, if budget remains
 
 - If the code and the README or `docs/` disagree, especially the README's "How it
-  proves it" table and its Threat model, report it and say which one you think is wrong and why. Same for
+  proves it" diagram and table and `docs/threat-model.md`, report it and say which one you think is wrong and why. Same for
   `skills/*/SKILL.md`, `attest.toml` and `attest.batch.example.toml`.
 - Check that the PR description's claims match the diff: "no behavior change",
   which checks or files are covered, which tests were added, and any counts it states.

@@ -1,8 +1,6 @@
 # Producer formats
 
 How each `input_format` is read, what the claim must supply, and what is refused.
-The [format table](../README.md#supported-producer-formats) lists how each one is
-detected.
 
 To see what a file folds into before you pin anything, run the normaliser on it (it
 needs `cast`):
@@ -13,6 +11,34 @@ needs `cast`):
 ./lib/normalize.sh --input batch.json --profile static-v1 \
   --safe 0x<safe> --nonce <n> --summary
 ```
+
+## Formats and profiles
+
+`forge-attest` reads the JSON shapes below. It detects the format automatically,
+or you name it with `input_format`. Some shapes have more than one supported
+variant. `input_profile` selects the variant and is never inferred, so name the
+format and the profile together. Package names or version metadata alone do not
+establish compatibility.
+
+| `input_format` | Detected when the root… | `input_profile` | Claim must supply, to derive the hash |
+|----------------|-------------------------|-----------------|---------------------------------------|
+| `safe-tx` | is an object with `to` and any Safe field (`safe`, `chainId`, `nonce`, …) | none | nothing |
+| `safe-eip712` | has `types`, `domain`, `message` or `primaryType` | `safe` (default), `safe-utils` | nothing |
+| `safe-service` | has `contractTransactionHash` or `safeTxHash` | `safe` (default), `safe-utils` | `chain_id` if the file omits it; with `safe-utils`, also `safe_address` |
+| `call` | is an object with `to` and no Safe field | none | `safe_address`, `safe_nonce`, `chain_id` |
+| `tx-builder` | is an object with a `transactions` array | `static-v1` for decoded calls | `safe_address` and `safe_nonce`, and `chain_id` if the file omits it |
+| `tx-array` | is a bare array | none | `safe_address`, `safe_nonce`, `chain_id` |
+| `zeus-traces` | never detected; name it | none | `safe_nonce`, and `multisend_address` for several calls |
+
+Typed-data and service files carry no Safe version, so it comes from the claim's
+`safe_version` and defaults to `1.3.0`. Set `input_format` and `input_profile` on a
+claim, or once for a run in `[run.defaults]`. A claim can set either to `""` to
+clear the default.
+
+Every format folds into the same canonical `SafeTx`. The same transaction read
+from any of them has the same canonical `sha256`, `safeTxHash` and on-chain cost,
+so changing a producer's output format does not change what you pin. Only the raw
+`expected_output_sha256` depends on the file's bytes.
 
 ## `safe-tx`: a complete transaction
 

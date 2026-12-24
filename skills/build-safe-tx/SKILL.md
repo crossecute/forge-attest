@@ -12,8 +12,8 @@ Request: $ARGUMENTS
 The output of this skill is source code, never raw calldata. The Safe owners sign
 what a reviewed Forge script at a pinned commit produces, and forge-attest proves
 the queued transaction is that output. A prompt is intent; the script is the thing
-people review. forge-attest does not check intent (see "Threat model" in
-`${CLAUDE_PLUGIN_ROOT}/README.md`), so the readback in step 5 is where a
+people review. forge-attest does not check intent (see
+`${CLAUDE_PLUGIN_ROOT}/docs/threat-model.md`), so the readback in step 5 is where a
 misunderstood prompt gets caught.
 
 ## Rules
