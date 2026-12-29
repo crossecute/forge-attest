@@ -52,7 +52,7 @@ calldata is the plain call, the selector `0xfb4e87b0`, then `abi.encode` of one
 gasToken, refundReceiver)`. The default `plain` builds only the 36-byte call, so
 its hash would not match what that child executed. Set the profile to build the long
 form; `forge-attest` rebuilds the suffix from the parent transaction it
-has already folded, in bash and in Solidity, and checks the two agree. The executed
+has already normalised, in bash and in Solidity, and checks the two agree. The executed
 approval above reproduces to the byte (`test/fixtures/nested-preimage-child-205.hex`).
 
 `approveHash` reads only its first argument, so the suffix does not change what the

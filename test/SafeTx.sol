@@ -189,7 +189,7 @@ library SafeTxLib {
         return abi.encodeWithSignature("multiSend(bytes)", encodeMultiSendPayload(txs));
     }
 
-    /// @notice Fold a batch into the single SafeTx its owners sign. This does
+    /// @notice Normalise a batch into the single SafeTx its owners sign. This does
     ///         what Safe{Wallet} does when it submits a Transaction Builder batch.
     function toSafeTx(InnerTx[] memory txs, Binding memory b, uint256 jsonChainId)
         internal
@@ -739,7 +739,7 @@ library SafeTxLib {
     }
 
     /// @notice Read a plain call `{ to, value?, data?, operation? }` as the
-    ///         one-entry batch it is folded as.
+    ///         one-entry batch it is normalised as.
     function readCall(string memory json) internal view returns (InnerTx[] memory txs) {
         txs = new InnerTx[](1);
         txs[0] = _readInner(json, "");
@@ -788,7 +788,7 @@ library SafeTxLib {
         }
     }
 
-    /// @notice Read any supported shape and fold it into the SafeTx to be signed.
+    /// @notice Read any supported shape and normalise it into the SafeTx to be signed.
     function readAny(string memory json, Binding memory b) internal view returns (SafeTx memory) {
         return readWithFormat(json, b, "auto", "");
     }

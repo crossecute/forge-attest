@@ -72,7 +72,7 @@ misunderstood prompt gets caught.
      the selector with `cast sig "<signature>"`;
    - show a table: target (with on-chain symbol or name when read), function,
      each argument, and amounts converted back to human units.
-   Then fold it as the Safe will sign it:
+   Then normalise it as the Safe will sign it:
    `${CLAUDE_PLUGIN_ROOT}/lib/normalize.sh --input out/<OUTPUT_NAME>.json --nonce <n> --summary`
    and derive the hash with `${CLAUDE_PLUGIN_ROOT}/lib/derive.sh` on that output.
    Report the `SAFE_TX_HASH` and the nonce it is bound to.

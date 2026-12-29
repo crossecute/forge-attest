@@ -7,7 +7,7 @@ These are for Copilot code review. They cover what a review should look for.
 A verifier that proves a queued Gnosis Safe transaction is exactly the output of a
 pinned Forge script. `attest.sh` reads the claim through `lib/claims.sh` (one claim,
 or several runs and claims), clones the producer at a pinned commit, re-runs its
-script, folds the JSON into one canonical SafeTx (`lib/normalize.sh`), derives the
+script, normalises the JSON into one canonical SafeTx (`lib/normalize.sh`), derives the
 EIP-712 `safeTxHash` with `cast` (`lib/derive.sh`) and again in Solidity
 (`test/Attest.t.sol`, `test/SafeTx.sol`), and compares it with the Safe Transaction
 Service through the vendored `lib/safe_hashes.sh`. `lib/propose.sh` signs and submits
@@ -72,7 +72,7 @@ Include it in the comment. If you could not write or run one, say so.
    verdict's field names or meaning breaks every `--json` and Action consumer.
    Either needs to be called out in the PR, not slipped in.
 3. **Two derivations agree.** `lib/normalize.sh` and `test/SafeTx.sol` implement
-   the same folding: format detection, batch modes, the MultiSend defaults per Safe
+   the same normalisation: format detection, batch modes, the MultiSend defaults per Safe
    version, and `lib/multisend-exceptions.json`. `lib/derive.sh` and `SafeTxLib.hash`
    compute the same digest. A change to one side must be in the other, and covered
    by a fixture both suites read.

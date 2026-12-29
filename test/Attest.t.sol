@@ -5,7 +5,7 @@ import {Vm, SafeTxLib} from "./SafeTx.sol";
 
 /// @title AttestTest
 /// @notice Independent (Solidity) recomputation of the Safe transaction hash for
-///         the JSON a producer actually emitted. `forge-attest`'s bash side folds
+///         the JSON a producer actually emitted. `forge-attest`'s bash side normalises
 ///         the same JSON with `lib/normalize.sh` and hashes it with `cast`; this
 ///         test proves the two agree and both match the pinned expectation, so
 ///         no single implementation is trusted.
@@ -13,7 +13,7 @@ import {Vm, SafeTxLib} from "./SafeTx.sol";
 ///         Deliberately reads the *raw* producer output rather than the bash
 ///         side's canonical form: consuming the normalised JSON would make the
 ///         cross-check blind to a bug in normalisation itself, which is where the
-///         interesting work (batch folding, MultiSend packing) happens.
+///         interesting work (reading batches, MultiSend packing) happens.
 ///
 ///         Inputs come from env (set by attest.sh):
 ///           ATTEST_JSON                    path to the producer's JSON, under ./out
