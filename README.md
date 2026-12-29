@@ -36,34 +36,23 @@ flowchart TD
     run["Clone the producer at the pinned commit, then run its setup and Forge script"]
     found{"Did this run produce the claimed output?"}
 
-    subgraph offline["Offline checks"]
-        json["Producer's JSON"]
-        safetx["Canonical SafeTx"]
-        c1["1. Source integrity<br/>sha256 of the JSON"]
-        c2["2. Canonical integrity<br/>sha256 of the SafeTx"]
-        c3["3. Hash derivation (cast)<br/>safeTxHash of the SafeTx"]
-        c4["4. Hash cross-check (Solidity)<br/>safeTxHash from the JSON equals check 3"]
-    end
+    c1["<b>1. Source integrity</b><br/>sha256 of the JSON"]
+    c2["<b>2. Canonical integrity</b><br/>sha256 of the normalised SafeTx"]
+    c3["<b>3. Hash derivation (cast)</b><br/>safeTxHash of the normalised SafeTx"]
+    c4["<b>4. Hash cross-check (Solidity)</b><br/>safeTxHash from the JSON equals check 3"]
+    c5["<b>5. Live integrity</b><br/>queued hash equals check 3"]
+    queue[("Safe Transaction Service queue")]
 
-    queue[("Safe Transaction Service<br/>what is queued at the nonce")]
-    c5["5. Live integrity<br/>queued hash equals check 3"]
-    verdict{"Did anything fail, or is no expected hash pinned?"}
+    verdict{"Did any check fail, or is no expected hash pinned?"}
     submitted(["ATTESTED<br/>the submitted Safe tx"])
     derived(["ATTESTED<br/>the derived Safe tx<br/>(queue not checked)"])
     failed(["NOT ATTESTED"])
 
     claim --> run --> found
     found -- "no" --> failed
-    found -- "yes" --> json
-    json --> c1
-    json -- "normalise" --> safetx
-    json --> c4
-    safetx --> c2
-    safetx --> c3
-    c3 -- "safeTxHash" --> c4
-    c3 -- "safeTxHash" --> c5
+    found -- "yes" --> c1
+    c1 --> c2 --> c3 --> c4 --> c5
     queue --> c5
-    offline --> verdict
     c5 --> verdict
     verdict -- "no, and the<br/>queue matches" --> submitted
     verdict -- "yes" --> failed
