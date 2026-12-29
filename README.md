@@ -38,11 +38,11 @@ flowchart TD
 
     subgraph offline["Offline checks"]
         json["Producer's JSON"]
-        fold["Canonical SafeTx"]
-        c1["1. Source integrity<br/>sha256 of the JSON equals its pin, if set"]
-        c2["2. Canonical integrity<br/>sha256 of the SafeTx equals its pin, if set"]
-        c3["3. Hash derivation (cast)<br/>safeTxHash equals its pin, if set"]
-        c4["4. Hash cross-check (Solidity)<br/>folds the JSON again; its hash equals check 3 and the pin, if set"]
+        safetx["Canonical SafeTx"]
+        c1["1. Source integrity<br/>sha256 of the JSON"]
+        c2["2. Canonical integrity<br/>sha256 of the SafeTx"]
+        c3["3. Hash derivation (cast)<br/>safeTxHash of the SafeTx"]
+        c4["4. Hash cross-check (Solidity)<br/>safeTxHash from the JSON equals check 3"]
     end
 
     queue[("Safe Transaction Service<br/>what is queued at the nonce")]
@@ -56,15 +56,15 @@ flowchart TD
     found -- "no" --> failed
     found -- "yes" --> json
     json --> c1
-    json -- "fold" --> fold
+    json -- "normalise" --> safetx
     json --> c4
-    fold --> c2
-    fold --> c3
+    safetx --> c2
+    safetx --> c3
     c3 -- "safeTxHash" --> c4
     c3 -- "safeTxHash" --> c5
     queue --> c5
     offline --> verdict
-    c5 -- "matches, differs,<br/>or not checked" --> verdict
+    c5 --> verdict
     verdict -- "no, and the<br/>queue matches" --> submitted
     verdict -- "yes" --> failed
     verdict -- "no, and the queue<br/>was not checked" --> derived
