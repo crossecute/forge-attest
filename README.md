@@ -73,9 +73,9 @@ flowchart TD
 | # | Check | Answers | How |
 |---|-------|---------|-----|
 | 1 | **Source integrity** | Is this the genuine, unmodified output of *that* script version? | Clone the producer at the pinned commit, re-run its Forge script, and assert the emitted JSON's `sha256` equals the pinned value. |
-| 2 | **Canonical integrity** | Does it describe the same transaction, whatever the producer's formatting? | Fold the JSON into one canonical `SafeTx` and assert *its* `sha256` matches. Stable across timestamps, key order and hex casing. Use this pin when a producer does not emit the same bytes every run. |
+| 2 | **Canonical integrity** | Does it describe the same transaction, whatever the producer's formatting? | Normalise the JSON into one canonical `SafeTx` and assert *its* `sha256` matches. Stable across timestamps, key order and hex casing. Use this pin when a producer does not emit the same bytes every run. |
 | 3 | **Hash derivation (cast)** | Does that map to exactly one Safe tx? | Recompute the EIP-712 `safeTxHash` from the canonical form with `cast`; assert it equals the pinned `expected_safe_tx_hash`. |
-| 4 | **Hash cross-check (Solidity)** | Is the derivation itself trustworthy? | A `forge test` re-reads the *producer's* JSON, redoes the folding and recomputes the same hash in Solidity, asserting it agrees with #3 and the pinned value. You do not rely on one implementation, and the test covers normalisation too. |
+| 4 | **Hash cross-check (Solidity)** | Is the derivation itself trustworthy? | A `forge test` re-reads the *producer's* JSON, normalises it again and recomputes the same hash in Solidity, asserting it agrees with #3 and the pinned value. You do not rely on one implementation, and the test covers normalisation too. |
 | 5 | **Live integrity** | Is the tx *actually queued in the Safe* the same one? | Run `safe-tx-hashes-util` against the Safe Transaction Service (`--network --address --nonce`) and assert the queued tx's hash equals the script-derived hash, and that no other tx is queued at that nonce. |
 
 Before those, forge-attest checks the run itself. File-based claims must be written during
@@ -105,7 +105,7 @@ A failed check does not stop the others, so one run reports every mismatch. Two
 things do stop them: a claimed output this run did not produce, and a `safeTxHash`
 that check 3 cannot derive, which leaves checks 4 and 5 nothing to compare. An
 error before a verdict, such as a commit that is not in the producer repo or JSON
-that cannot be folded, ends the run with exit code `1`.
+that cannot be normalised, ends the run with exit code `1`.
 
 If all active checks pass, the Safe tx is provably the script's output. The verdict
 calls it the submitted or queued transaction only when the live check read it from a
@@ -283,14 +283,14 @@ with `input_format`:
 
 [`docs/producer-readers.md`](docs/producer-readers.md) describes each format and its
 [profiles](docs/producer-readers.md#formats-and-profiles), what the claim must supply,
-how batches are folded, and what is refused on purpose.
+how batches are normalised, and what is refused on purpose.
 
 File-based inputs must be written during the run, by the producer's script or, for
 the first run, by `producer_setup`. With
 `capture = "safe-utils"`, the input is instead the request intercepted during
 that run; with `zeus-traces`, it is the run's traces. A copy committed in the
 producer repo does not count. To see what a file
-folds into before you pin anything, run the normaliser on it (it needs `cast`):
+normalises to before you pin anything, run the normaliser on it (it needs `cast`):
 
 ```bash
 ./lib/normalize.sh --input batch.json --safe 0x<safe> --nonce <n> --summary
@@ -369,8 +369,8 @@ fork pull requests.
 ## Trust anchor
 
 You do not have to trust `forge-attest`. It derives the `safeTxHash` twice from
-inputs you pin, with `cast` and in Solidity, and those two implementations fold
-batches independently rather than sharing code. When the live check runs,
+inputs you pin, with `cast` and in Solidity, and those two implementations
+normalise batches independently rather than sharing code. When the live check runs,
 `safe-tx-hashes-util` derives the queued transaction's hash as a third.
 
 ## Tests

@@ -620,7 +620,7 @@ attest_claim() { # <claim index>
 
   # --- 5b. cross-check the Safe tx hash via Solidity (forge test) -------------
   # The Solidity side re-reads the *producer's* JSON, not the canonical form, so it
-  # redoes the batch folding independently, so a bug in normalize.sh cannot hide.
+  # redoes the batch normalisation independently, so a bug in normalize.sh cannot hide.
   # Claims run one at a time, so they can share the run's directory.
   step "Cross-checking Safe tx hash (Solidity)"
   cp "$out_json" "$OUT_DIR/producer-tx.json"

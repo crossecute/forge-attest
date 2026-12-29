@@ -11,7 +11,7 @@ assert_eq "zeus-traces reproduces the executed eigenx transaction" \
 jq '[.traces[1][1].arena[] | select(.parent == 0 and .trace.kind == "CALL"
       and .trace.address != "0x7109709ecfa91a80626ff3989d68f67f5b1dd12d") | .trace | {to: .address, value: "0", data}]' \
   "$FIX/zeus-traces.json" >"$TMP/zeus-fixture-calls.json"
-assert_eq "the traces fold like the same calls given as a tx-array" \
+assert_eq "the traces normalise like the same calls given as a tx-array" \
   "$(bash "$NORMALIZE" --input "$FIX/zeus-traces.json" --format zeus-traces "${ZEUS_FLAGS[@]}" | sha256sum | cut -d' ' -f1)" \
   "$(bash "$NORMALIZE" --input "$TMP/zeus-fixture-calls.json" --format tx-array \
       --safe 0x684cf8978c2815716c85eaa237e311f5a44e9e09 "${ZEUS_FLAGS[@]}" | sha256sum | cut -d' ' -f1)"
@@ -125,7 +125,7 @@ TOML
   forge_version=$(forge --version | head -1 | grep -oE '[0-9]+\.[0-9]+\.[0-9]+')
   if [[ "$(printf '1.8.0\n%s\n' "$forge_version" | sort -V | head -1)" == 1.8.0 ]]; then
     output=$(ZEUS_RPC="http://127.0.0.1:$ZEUS_PORT" bash "$ROOT/attest.sh" --config "$TMP/zeus-e2e.toml" --json 2>"$TMP/zeus-e2e.log" || true)
-    assert_eq "a zeus-like script attests against an independent fold of its calls" "$(jq -r .attested <<<"$output")" true
+    assert_eq "a zeus-like script attests against an independent normalisation of its calls" "$(jq -r .attested <<<"$output")" true
     assert_eq "the Safe comes from the event and both derivations agree" \
       "$(jq -r --arg h "$zeus_hash" '[.hashes.safe_tx == $h, .hashes.safe_tx_solidity == $h] | @tsv' <<<"$output")" \
       $'true\ttrue'

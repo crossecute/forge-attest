@@ -17,7 +17,7 @@
 #   safe-eip712  A complete SafeTx typed-data envelope; see docs/producer-readers.md.
 #
 #   call         A flat { to, value?, data?, operation? } with none of the SafeTx
-#                binding fields. Folded exactly as a one-entry tx-array, so the
+#                binding fields. Normalised exactly as a one-entry tx-array, so the
 #                Safe, nonce, chainId and gas fields all come from flags.
 #
 #   tx-builder-decoded  Explicit decoded batch alias; requires --profile static-v1.

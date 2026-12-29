@@ -283,7 +283,7 @@ cross_check() { # <label> <fixture> [normalize args...]
   local cast_hash; cast_hash=$(safe_tx_hash "$canon")
 
   # Point the Solidity cross-check at the *raw* fixture, exactly as attest.sh
-  # does: it must fold the batch itself rather than trusting normalize.sh.
+  # does: it must normalise the batch itself rather than trusting normalize.sh.
   cp "$(fixture_path "$fixture")" "$ROOT/out/producer-tx.json"
   rm -f "$ROOT/out/solidity-safe-tx-hash.txt"
 

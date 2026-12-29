@@ -2,8 +2,8 @@
 
 How each `input_format` is read, what the claim must supply, and what is refused.
 
-To see what a file folds into before you pin anything, run the normaliser on it (it
-needs `cast`):
+To see what a file normalises to before you pin anything, run the normaliser on it
+(it needs `cast`):
 
 ```bash
 ./lib/normalize.sh --input typed-data.json --summary
@@ -35,7 +35,7 @@ Typed-data and service files carry no Safe version, so it comes from the claim's
 claim, or once for a run in `[run.defaults]`. A claim can set either to `""` to
 clear the default.
 
-Every format folds into the same canonical `SafeTx`. The same transaction read
+Every format normalises to the same canonical `SafeTx`. The same transaction read
 from any of them has the same canonical `sha256`, `safeTxHash` and on-chain cost,
 so changing a producer's output format does not change what you pin. Only the raw
 `expected_output_sha256` depends on the file's bytes.
@@ -202,7 +202,7 @@ The source must be written or captured during the reviewed producer run.
 Libraries that build a request only in memory need an export hook or the
 [explicit runner capture mode](#capturing-safe-utils-proposals-without-changing-the-producer). The reader itself does not enable FFI or
 run a signing path. It preserves already-built outer MultiSend calldata and never
-folds the request as a batch. Canonical bytes, wire format and execution cost
+normalises the request as a batch. Canonical bytes, wire format and execution cost
 remain the same as for an equivalent flat SafeTx. `derive.sh -` is the shared
 cast derivation used to check metadata hashes from canonical JSON on stdin.
 
@@ -305,7 +305,7 @@ config.
 
 A batch may declare a Safe address, but a `call` does not. Neither carries a nonce
 or gas fields. **It is not yet a transaction.** It becomes one only when bound to
-a specific Safe at a specific nonce and folded into the single call owners
+a specific Safe at a specific nonce and normalised into the single call owners
 actually sign:
 
 - **more than one transaction** → packed into `multiSend(bytes)` and executed as a
@@ -568,7 +568,7 @@ Reproduction against the executed eigenx transaction (Safe `0x684c…9e09`, nonc
 block 23443615): run the script at `f0d751f` with forge 1.8.1 on a fork of block
 23443614, with `ZEUS_ENV_PermissionController`, `ZEUS_ENV_computeOpsMultisig`,
 `ZEUS_ENV_computeWhitelisterMultisig`, `ZEUS_ENV_MAX_GLOBAL_ACTIVE_APPS` and
-`ZEUS_DEPLOYED_AppController_Proxy` set. Its four calls fold to `safeTxHash`
+`ZEUS_DEPLOYED_AppController_Proxy` set. Its four calls normalise to `safeTxHash`
 `0x9e338be3…`, the executed transaction. The environment values were read back from
 that transaction, so this shows the traces and batching agree with the chain, not
 that those values are right. The public repository starts on 2025-09-29, after the
